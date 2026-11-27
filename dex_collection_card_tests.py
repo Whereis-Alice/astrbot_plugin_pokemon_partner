@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
 from random import Random
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ _runtime = tempfile.TemporaryDirectory(prefix="partner-dex-collection-")
 os.environ.setdefault("ASTRBOT_ROOT", _runtime.name)
 
 from PIL import Image, ImageDraw
+from artwork import ArtworkCache
 from gacha import GachaRules, OwnedPartner, build_partners
 from partner_cards import COLLECTION_IMAGE_PAGE_SIZE, PAD, W, render_collection_card
 from pokedex_db import PokedexDB
@@ -94,6 +96,27 @@ class DexCollectionCardTests(unittest.TestCase):
         self.assertIn("伽勒尔达摩狒狒（达摩模式）", content)
         self.assertEqual(texts.count("图鉴 #0006"), 2)
         self.assertFalse(any("…" in text for text in texts))
+
+    def test_shiny_entries_use_the_real_shiny_cache_for_mixed_and_shiny_only_ownership(self):
+        shiny_only = replace(self.owned("200", shiny=1), normal_count=0)
+        both = self.owned("151", shiny=1)
+        normal = self.owned("25")
+        normal_color, shiny_color = (20, 30, 170), (220, 150, 45)
+        with tempfile.TemporaryDirectory() as work:
+            cache = ArtworkCache(Path(work), allow_download=False)
+            for color, directory in ((normal_color, cache.cache_dir), (shiny_color, cache.cache_dir / "shiny")):
+                directory.mkdir(parents=True, exist_ok=True)
+                for item in (shiny_only, both, normal):
+                    Image.new("RGB", (80, 80), color).save(directory / f"{item.partner.dex:04d}.png")
+            _, data = self.render([shiny_only, both, normal], image_loader=cache.load)
+        with Image.open(io.BytesIO(data)) as image:
+            for index, expected in enumerate((shiny_color, shiny_color, normal_color)):
+                pixels = image.crop((PAD + 166 * index, 150, PAD + 166 * index + 158, 320))
+                matching = sum(
+                    max(abs(actual - target) for actual, target in zip(pixel, expected)) <= 4
+                    for pixel in pixels.getdata()
+                )
+                self.assertGreater(matching, 3000)
 
     def test_generic_form_keeps_species_and_form_without_changing_input_order(self):
         items = [self.owned("386:防御形态"), self.owned("386:攻击形态")]

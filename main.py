@@ -63,6 +63,7 @@ try:
     from .artwork import ArtworkCache
     from .partner_cards import (
         COLLECTION_IMAGE_PAGE_SIZE,
+        collection_artwork_row,
         render_collection_card,
         render_draw_card,
         render_profile_card,
@@ -99,6 +100,7 @@ except ImportError:  # 兼容以普通模块方式加载插件
     from artwork import ArtworkCache
     from partner_cards import (
         COLLECTION_IMAGE_PAGE_SIZE,
+        collection_artwork_row,
         render_collection_card,
         render_draw_card,
         render_profile_card,
@@ -342,8 +344,8 @@ class PokemonPartnerPlugin(Star):
         return self.partner_service
 
     async def _ensure_artwork(self, rows: list[dict]) -> None:
-        """抽卡前补齐立绘，最多等待几秒；失败则卡片用占位图，不影响结果。"""
-        if self.artwork is None or not rows:
+        """在渲染前限时补齐所需立绘。"""
+        if not rows or self.artwork is None:
             return
         try:
             await asyncio.wait_for(
@@ -603,6 +605,7 @@ class PokemonPartnerPlugin(Star):
         chunk = owned[(page_no - 1) * page_size : page_no * page_size]
         png = None
         if show_card:
+            await self._ensure_artwork([collection_artwork_row(item) for item in chunk if item.shiny_count > 0])
             try:
                 png = await asyncio.to_thread(
                     render_collection_card,

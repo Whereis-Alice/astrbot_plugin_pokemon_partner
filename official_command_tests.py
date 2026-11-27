@@ -112,9 +112,11 @@ class OfficialCommandTests(unittest.TestCase):
 
     def test_collection_packs_216_entries_per_image_and_clamps_requested_page(self):
         self.plugin.config['enable_image_card'] = True
+        self.plugin.artwork = SimpleNamespace(prefetch=AsyncMock())
         with self.store._transaction():
             profile = self.store._profile(SCOPE, 'USER_OPENID_01')
             profile['owned'] = {p.key: {'normal': 1, 'shiny': 0} for p in self.store.partners[:217]}
+            profile['owned']['25'] = {'normal': 0, 'shiny': 1}
             self.store._save()
         owned = self.store.owned_partners(SCOPE, 'USER_OPENID_01')
         with patch.object(main, 'render_collection_card', return_value=b'jpeg') as render:
@@ -128,6 +130,11 @@ class OfficialCommandTests(unittest.TestCase):
                     self.assertEqual(render.call_args.args[0], expected)
                     self.assertEqual(render.call_args.kwargs['page'], current)
                     self.assertEqual(event._pokemon_collection_pagination, (current, 2))
+        pikachu = next(item for item in owned if item.partner.key == '25')
+        self.plugin.artwork.prefetch.assert_awaited_once_with(
+            [dict(pikachu.partner.row, _artwork_shiny=True)], limit=1,
+        )
+        self.assertNotIn('_artwork_shiny', pikachu.partner.row)
 
         self.plugin.config['enable_image_card'] = False
         event = Event('我的宝可梦 2')

@@ -885,6 +885,12 @@ def _draw_result_grid(
         )
 
 
+def collection_artwork_row(item: OwnedPartner) -> dict:
+    """Use the shiny appearance for a collection entry that owns that variant."""
+    row = item.partner.row
+    return dict(row, _artwork_shiny=True) if item.shiny_count > 0 else row
+
+
 def render_collection_card(
     owned: Sequence[OwnedPartner],
     *,
@@ -933,7 +939,7 @@ def render_collection_card(
             width=3 if shiny else 1,
             radius=13,
         )
-        art = image_loader(partner.row) if image_loader else None
+        art = image_loader(collection_artwork_row(owned_item)) if image_loader else None
         art_box = (x + (cell_w - 74) // 2, y + 34, 74, 0)
         if art is None:
             _placeholder_art(draw, art_box, partner.rarity)
