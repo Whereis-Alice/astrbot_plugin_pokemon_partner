@@ -153,12 +153,13 @@ def build_keyboard(event, kind='menu', *, prefix='', target_user_id='') -> dict 
                 [b('收集资料', '收集资料'), b('星尘兑换', '兑换宝可梦 ', enter=False)],
                 [b('本群训练家', '本群训练家'), b('我的编号', '训练家编号')]]
     elif kind == 'collection':
-        text = str(getattr(event, 'get_message_str', lambda: '')() or '')
-        match = re.search(r'(?:我的宝可梦|我的图鉴|图鉴收藏)\s+(\d+)', text)
-        page = max(1, min(100000, int(match.group(1)))) if match else 1
-        rows = [[b('上一页', f'我的宝可梦 {max(1, page-1)}'),
-                 b('下一页', f'我的宝可梦 {page+1}')],
-                [b('发起挑战', '宝可梦挑战 ', enter=False, primary=True),
+        page, pages = getattr(event, '_pokemon_collection_pagination', (1, 1))
+        navigation = []
+        if page > 1:
+            navigation.append(b('上一页', f'我的宝可梦 {page-1}'))
+        if page < pages:
+            navigation.append(b('下一页', f'我的宝可梦 {page+1}'))
+        rows = [navigation, [b('发起挑战', '宝可梦挑战 ', enter=False, primary=True),
                  b('星尘兑换', '兑换宝可梦 ', enter=False)],
                 [b('收集资料', '收集资料'), b('全部功能', '图鉴帮助')],
                 [b('本群训练家', '本群训练家'), b('我的编号', '训练家编号')]]
@@ -265,6 +266,9 @@ def build_markdown(text: str, kind='menu', *, images: Sequence[tuple[str, int, i
         else:
             tail = lines
         for index, (url, width, height) in enumerate(images, 1):
+            if kind == 'collection' and height > 2 * width:
+                body.append(f'![{_escape(title)}]({url})')
+                continue
             if kind == 'draw':
                 # Fit a compact preview without changing the uploaded artwork.
                 # Limit height as well so multi-draw pages do not fill the chat.

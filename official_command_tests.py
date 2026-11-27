@@ -17,7 +17,7 @@ os.environ.setdefault('ASTRBOT_ROOT', _runtime.name)
 import main
 import official_response as response
 from astrbot.api.event import AstrMessageEvent
-from astrbot.api.message_components import At, Plain
+from astrbot.api.message_components import At, Image, Plain
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from astrbot.core.star.filter.command import CommandFilter
@@ -109,6 +109,33 @@ class OfficialCommandTests(unittest.TestCase):
         self.run_command('cmd_owned_challenge', Event('宝可梦挑战'))
         self.assertIs(self.transport.await_args.kwargs['context'], self.plugin.context)
         self.assertEqual(self.transport.await_args.args[2]['qq_official_image_storage'], 'imgbed')
+
+    def test_collection_packs_216_entries_per_image_and_clamps_requested_page(self):
+        self.plugin.config['enable_image_card'] = True
+        with self.store._transaction():
+            profile = self.store._profile(SCOPE, 'USER_OPENID_01')
+            profile['owned'] = {p.key: {'normal': 1, 'shiny': 0} for p in self.store.partners[:217]}
+            self.store._save()
+        owned = self.store.owned_partners(SCOPE, 'USER_OPENID_01')
+        with patch.object(main, 'render_collection_card', return_value=b'jpeg') as render:
+            for requested, current, expected in (('1', 1, owned[:216]), ('999', 2, owned[216:])):
+                with self.subTest(page=requested):
+                    event = Event(f'我的宝可梦 {requested}')
+                    results = self.run_command('cmd_partner_collection', event, requested)
+                    self.assertEqual(len(results), 1)
+                    self.assertEqual(len(results[0].chain), 1)
+                    self.assertIsInstance(results[0].chain[0], Image)
+                    self.assertEqual(render.call_args.args[0], expected)
+                    self.assertEqual(render.call_args.kwargs['page'], current)
+                    self.assertEqual(event._pokemon_collection_pagination, (current, 2))
+
+        self.plugin.config['enable_image_card'] = False
+        event = Event('我的宝可梦 2')
+        results = self.run_command('cmd_partner_collection', event, '2')
+        self.assertEqual(event._pokemon_collection_pagination, (2, 10))
+        listing = [line for line in text_of(results).splitlines() if line.startswith('#')]
+        self.assertEqual(len(listing), 24)
+        self.assertTrue(listing[0].startswith(f'#{owned[24].partner.dex_raw} '))
 
     def test_code_challenge_keeps_dex_selection_and_rounds(self):
         code = trainer_code(SCOPE, 'USER_OPENID_02')

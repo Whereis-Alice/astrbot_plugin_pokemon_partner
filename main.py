@@ -62,6 +62,7 @@ try:
     from .gacha import ConfigError, GachaError, GachaRules, rarity_label
     from .artwork import ArtworkCache
     from .partner_cards import (
+        COLLECTION_IMAGE_PAGE_SIZE,
         render_collection_card,
         render_draw_card,
         render_profile_card,
@@ -97,6 +98,7 @@ except ImportError:  # 兼容以普通模块方式加载插件
     from gacha import ConfigError, GachaError, GachaRules, rarity_label
     from artwork import ArtworkCache
     from partner_cards import (
+        COLLECTION_IMAGE_PAGE_SIZE,
         render_collection_card,
         render_draw_card,
         render_profile_card,
@@ -589,15 +591,18 @@ class PokemonPartnerPlugin(Star):
                 "你还没有收集到宝可梦。发送「今日宝可梦」开始今天的邂逅吧。"
             )
             return
-        page_size = 24
-        pages = max(1, (len(owned) + page_size - 1) // page_size)
+        show_card = self._card_enabled()
+        page_size = COLLECTION_IMAGE_PAGE_SIZE if show_card else 24
+        pages = (len(owned) + page_size - 1) // page_size
         try:
             page_no = max(1, min(pages, int(page)))
         except (TypeError, ValueError):
             page_no = 1
+        if is_qq_official(event):
+            event._pokemon_collection_pagination = (page_no, pages)
         chunk = owned[(page_no - 1) * page_size : page_no * page_size]
         png = None
-        if self._card_enabled():
+        if show_card:
             try:
                 png = await asyncio.to_thread(
                     render_collection_card,
@@ -606,7 +611,7 @@ class PokemonPartnerPlugin(Star):
                     page=page_no,
                     page_size=page_size,
                     total=summary.total,
-                    collected=summary.collected,
+                    collected=len(owned),
                     image_loader=service.artwork,
                 )
             except Exception as exc:

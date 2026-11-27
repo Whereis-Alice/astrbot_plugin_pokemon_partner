@@ -38,6 +38,8 @@ except ImportError:  # 兼容以普通模块方式加载插件
 
 W = 1080
 PAD = 44
+COLLECTION_COLUMNS = 6
+COLLECTION_IMAGE_PAGE_SIZE = COLLECTION_COLUMNS * 36
 
 BG_TOP = (247, 245, 239)
 BG_BOTTOM = (235, 233, 225)
@@ -893,33 +895,33 @@ def render_collection_card(
     collected: int,
     image_loader: ImageLoader | None = None,
 ) -> bytes:
-    """收藏图鉴：每页 ``page_size`` 个，按全国图鉴编号标记的6列网格。"""
-    cols = 6
+    """用紧凑的六列网格渲染一整页收藏。"""
+    cols = COLLECTION_COLUMNS
     rows = max(1, math.ceil(len(owned) / cols))
-    cell_w, cell_h = 158, 240
-    grid_top = 174
-    height = grid_top + rows * (cell_h + 18) + 104
-    base = _gradient((W, height)).convert("RGBA")
+    cell_w, cell_h = 158, 170
+    row_gap = 10
+    grid_top = 150
+    height = grid_top + rows * cell_h + (rows - 1) * row_gap + 82
+    base = _gradient((W, height))
     draw = ImageDraw.Draw(base)
-    _starfield(draw, W, height)
     _frame(draw, height)
-    _round_panel(draw, [PAD, PAD, W - PAD, PAD + 104], fill=PANEL, radius=22)
 
-    draw.text((PAD + 28, PAD + 16), "我的宝可梦", font=_font(44), fill=TEXT)
+    draw.text((PAD, PAD + 10), "我的宝可梦", font=_font(42), fill=TEXT)
     sub = _font(23)
+    summary = f"{nickname} · 已收集 {collected}/{total}"
     draw.text(
-        (PAD + 30, PAD + 68),
-        _ellipsize(draw, f"{nickname} · 已收集 {collected}/{total} · 第 {page} 页", sub, W - PAD * 2 - 60),
+        (PAD + 2, PAD + 64),
+        _ellipsize(draw, summary, sub, W - PAD * 2 - 4),
         font=sub,
         fill=SUBTEXT,
     )
 
     gap = (W - PAD * 2 - cols * cell_w) // (cols - 1)
-    name_font, small = _font(21), _font(17)
+    name_font, small = _font(20), _font(17)
     for index, owned_item in enumerate(owned):
         row, col = divmod(index, cols)
         x = PAD + col * (cell_w + gap)
-        y = grid_top + row * (cell_h + 18)
+        y = grid_top + row * (cell_h + row_gap)
         partner = owned_item.partner
         color = RARITY_COLORS.get(partner.rarity, RARITY_COLORS["C"])
         shiny = owned_item.shiny_count > 0
@@ -929,25 +931,16 @@ def render_collection_card(
             fill=PANEL_ALT,
             outline=GOLD if shiny else color,
             width=3 if shiny else 1,
-            radius=18,
-        )
-        draw.rounded_rectangle(
-            [x, y, x + cell_w, y + 8], radius=4, fill=color
+            radius=13,
         )
         art = image_loader(partner.row) if image_loader else None
-        art_box = (x + 34, y + 50, 90, 0)
+        art_box = (x + (cell_w - 74) // 2, y + 34, 74, 0)
         if art is None:
             _placeholder_art(draw, art_box, partner.rarity)
         else:
             _paste_art(base, art, art_box)
         dex_label = f"图鉴 #{partner.dex:04d}"
-        dex_font = _font(18)
-        dex_width = int(draw.textlength(dex_label, font=dex_font)) + 14
-        draw.rounded_rectangle(
-            [x + 8, y + 13, x + 8 + dex_width, y + 42],
-            radius=8, fill=(251, 233, 230),
-        )
-        draw.text((x + 15, y + 17), dex_label, font=dex_font, fill=TEXT)
+        draw.text((x + 10, y + 8), dex_label, font=small, fill=color)
         display_name = partner.name
         form = str(partner.row.get("form_name") or "")
         species_name = str(partner.row.get("name_zh") or "")
@@ -957,7 +950,7 @@ def render_collection_card(
             # Avoid repeating it and clipping the distinguishing form suffix.
             if species_name and species_name in form:
                 display_name = form
-            for size in range(21, 13, -1):
+            for size in range(20, 13, -1):
                 item_name_font = _font(size)
                 lines = _wrap(draw, display_name, item_name_font, cell_w - 20)
                 if len(lines) <= 2:
@@ -966,10 +959,11 @@ def render_collection_card(
                 raise ValueError("完整形态名超出收藏卡片的空间，请使用文本列表。")
         else:
             lines = _limited_wrapped_lines(draw, display_name, item_name_font, cell_w - 20, 2)
+        name_y = y + (110 if len(lines) > 1 else 120)
         for line_index, line in enumerate(lines):
             tw = draw.textlength(line, font=item_name_font)
             draw.text(
-                (x + (cell_w - tw) / 2, y + 146 + line_index * 25),
+                (x + (cell_w - tw) / 2, name_y + line_index * 20),
                 line,
                 font=item_name_font,
                 fill=TEXT,
@@ -977,11 +971,11 @@ def render_collection_card(
         footer = f"持有×{owned_item.normal_count + owned_item.shiny_count}"
         if shiny:
             footer += f" · 闪光×{owned_item.shiny_count}"
-        count_font = _fit_text_font(draw, footer, cell_w - 20, 17, 13)
+        count_font = _fit_text_font(draw, footer, cell_w - 20, 15, 13)
         footer = _ellipsize(draw, footer, count_font, cell_w - 20)
         tw = draw.textlength(footer, font=count_font)
         draw.text(
-            (x + (cell_w - tw) / 2, y + cell_h - 34),
+            (x + (cell_w - tw) / 2, y + cell_h - 22),
             footer,
             font=count_font,
             fill=GOLD if shiny else SUBTEXT,
@@ -989,9 +983,11 @@ def render_collection_card(
 
     # 分页按"已收集"计算；total 是卡池规模，只用于展示进度。
     pages = max(1, math.ceil(collected / max(1, page_size)))
-    foot = f"第 {page}/{pages} 页 · 数字即图鉴编号 · 挑战示例：宝可梦挑战 25 @群友 · 我的宝可梦 2 翻页"
-    tw = draw.textlength(foot, font=small)
-    draw.text(((W - tw) / 2, height - 66), foot, font=small, fill=SUBTEXT)
+    foot = "数字即图鉴编号 · 宝可梦挑战 25 @群友"
+    if pages > 1:
+        nearby = page + 1 if page < pages else page - 1
+        foot = f"第 {page}/{pages} 页 · {foot} · 我的宝可梦 {nearby} 翻页"
+    draw.text((PAD, height - 68), foot, font=small, fill=SUBTEXT)
     return _encode(base)
 
 

@@ -643,8 +643,23 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(accept['action']['data'], '接收挑战 ')
 
     def test_collection_buttons_navigate_from_current_page(self):
-        rows = qq.build_keyboard(Event(text='我的宝可梦 4'), 'collection')['content']['rows']
-        self.assertEqual([b['action']['data'] for b in rows[0]['buttons'][:2]], ['我的宝可梦 3', '我的宝可梦 5'])
+        for pagination, expected in (
+            ((1, 1), []), ((1, 5), ['我的宝可梦 2']),
+            ((4, 5), ['我的宝可梦 3', '我的宝可梦 5']), ((5, 5), ['我的宝可梦 4']),
+        ):
+            with self.subTest(pagination=pagination):
+                event = Event(text='我的宝可梦 999')
+                event._pokemon_collection_pagination = pagination
+                rows = qq.build_keyboard(event, 'collection')['content']['rows']
+                actions = [btn['action']['data'] for row in rows for btn in row['buttons']]
+                self.assertEqual([command for command in actions if command.startswith('我的宝可梦 ')], expected)
+
+    def test_collection_long_image_leaves_preview_dimensions_to_qq_client(self):
+        reference = 'qqbot-media://image/v1/collection'
+        markdown = qq.build_markdown('', 'collection', images=[(reference, 1080, 6702)])
+        self.assertIn(f'![我的宝可梦]({reference})', markdown)
+        self.assertEqual(markdown.count(reference), 1)
+        self.assertNotIn('px', markdown)
 
     def test_draw_previews_fit_portrait_square_and_landscape_images(self):
         for source, display in (

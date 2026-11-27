@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import replace
+from random import Random
 from unittest.mock import patch
 
 _runtime = tempfile.TemporaryDirectory(prefix="partner-dex-collection-")
@@ -15,7 +16,7 @@ os.environ.setdefault("ASTRBOT_ROOT", _runtime.name)
 
 from PIL import Image, ImageDraw
 from gacha import GachaRules, OwnedPartner, build_partners
-from partner_cards import PAD, W, render_collection_card
+from partner_cards import COLLECTION_IMAGE_PAGE_SIZE, PAD, W, render_collection_card
 from pokedex_db import PokedexDB
 
 
@@ -30,7 +31,7 @@ class DexCollectionCardTests(unittest.TestCase):
     def owned(self, key, *, shiny=0):
         return OwnedPartner(self.partners[key], 1, shiny, "", "")
 
-    def render(self, items, *, page=1, collected=None):
+    def render(self, items, *, page=1, page_size=24, collected=None, image_loader=None):
         texts, bounds = [], []
         original = ImageDraw.ImageDraw.text
 
@@ -49,9 +50,10 @@ class DexCollectionCardTests(unittest.TestCase):
                 items,
                 nickname="小智",
                 page=page,
-                page_size=24,
+                page_size=page_size,
                 total=1025,
                 collected=len(items) if collected is None else collected,
+                image_loader=image_loader,
             )
         self.assertEqual(items, before)
         with Image.open(io.BytesIO(data)) as image:
@@ -61,10 +63,10 @@ class DexCollectionCardTests(unittest.TestCase):
                 self.assertGreaterEqual(top, PAD)
                 self.assertLessEqual(right, W - PAD)
                 self.assertLessEqual(bottom, image.height - PAD)
-        return texts
+        return texts, data
 
     def test_sparse_collection_uses_national_numbers_instead_of_positions(self):
-        texts = self.render([self.owned("25"), self.owned("151"), self.owned("1025")])
+        texts, _ = self.render([self.owned("25"), self.owned("151"), self.owned("1025")])
         badges = [text for text in texts if text.startswith("图鉴 #")]
         self.assertEqual(badges, ["图鉴 #0025", "图鉴 #0151", "图鉴 #1025"])
         self.assertFalse(any(text.startswith("序号 ") for text in texts))
@@ -72,8 +74,8 @@ class DexCollectionCardTests(unittest.TestCase):
 
     def test_page_changes_do_not_renumber_the_same_owned_species(self):
         item = self.owned("25", shiny=3)
-        first = self.render([item], page=1, collected=200)
-        later = self.render([item], page=8, collected=200)
+        first, _ = self.render([item], page=1, collected=200)
+        later, _ = self.render([item], page=8, collected=200)
         for texts in (first, later):
             self.assertIn("图鉴 #0025", texts)
             self.assertTrue(any("闪光×3" in text for text in texts))
@@ -85,7 +87,7 @@ class DexCollectionCardTests(unittest.TestCase):
             self.owned(key, shiny=1 if index == 1 else 0)
             for index, key in enumerate(keys)
         ]
-        texts = self.render(items)
+        texts, _ = self.render(items)
         content = "".join(texts)
         self.assertIn("超级喷火龙Ｘ", content)
         self.assertIn("超级喷火龙Ｙ", content)
@@ -95,12 +97,35 @@ class DexCollectionCardTests(unittest.TestCase):
 
     def test_generic_form_keeps_species_and_form_without_changing_input_order(self):
         items = [self.owned("386:防御形态"), self.owned("386:攻击形态")]
-        texts = self.render(items)
+        texts, _ = self.render(items)
         content = "".join(texts)
         self.assertIn("代欧奇希斯（防御形态）", content)
         self.assertIn("代欧奇希斯（攻击形态）", content)
         self.assertLess(content.index("防御形态"), content.index("攻击形态"))
         self.assertEqual(texts.count("图鉴 #0386"), 2)
+
+    def test_full_page_renders_216_entries_in_one_qq_sized_long_image(self):
+        page_size = COLLECTION_IMAGE_PAGE_SIZE
+        self.assertEqual(page_size, 216)
+        items = [self.owned(str(number)) for number in range(1, page_size)]
+        items.append(self.owned("555:伽勒尔达摩狒狒（达摩模式）", shiny=3))
+        # Fine-grained art exercises the image size with denser content than placeholders.
+        art = Image.frombytes("RGB", (96, 96), Random(27).randbytes(96 * 96 * 3))
+        texts, data = self.render(
+            items, page_size=page_size, collected=page_size + 1, image_loader=lambda _: art
+        )
+
+        badges = [text for text in texts if text.startswith("图鉴 #")]
+        self.assertEqual(badges, [f"图鉴 #{item.partner.dex:04d}" for item in items])
+        self.assertIn("伽勒尔达摩狒狒（达摩模式）", "".join(texts))
+        self.assertTrue(any("闪光×3" in text for text in texts))
+        self.assertTrue(any("第 1/2 页" in text for text in texts))
+        self.assertLessEqual(len(data), 10 * 1024 * 1024)
+        with Image.open(io.BytesIO(data)) as image:
+            self.assertEqual(image.format, "JPEG")
+            self.assertGreater(image.height, 5000)
+            self.assertLess(image.height, 7000)
+            image.verify()
 
     def test_unrenderable_full_form_name_fails_instead_of_losing_its_suffix(self):
         item = self.owned("6:超级喷火龙Ｘ")
