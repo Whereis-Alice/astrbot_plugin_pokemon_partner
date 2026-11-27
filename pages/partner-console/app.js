@@ -880,6 +880,7 @@ const SETTINGS_FIELDS = [
     group: "QQ 官方 Bot",
     fields: [
       { key: "qq_official_mode", label: "官方 Bot 富文本", type: "select", default: "auto", options: [["auto", "自动适配（推荐）"], ["raw", "原生 Markdown"], ["template", "已审核 Markdown 模板"], ["off", "普通图文"]], hint: "QQ群和私聊可直接用自定义 Markdown。卡图和战报集中排版；权限不足时自动回退。频道需要相应权限。" },
+      { key: "qq_official_image_storage", label: "图文发送方式", type: "select", default: "qq", options: [["qq", "QQ 官方图片存储"], ["imgbed", "自建图床外链"]], hint: "自建图床通过图床摆渡上传原图，需要跨插件上传权限和可匿名访问的 HTTPS 图片直链。" },
       { key: "qq_official_buttons", label: "快捷操作按钮", type: "bool", default: true, hint: "按钮需要独立权限，未获权限时保留富文本与卡图。操作默认限定当前训练家。" },
       { key: "qq_official_draw_image_width", label: "官方 Bot 抽卡图片显示宽度", type: "number", default: 128, min: 32, max: 2048, step: 1, hint: "Markdown 展示宽度上限（像素），与高度一起等比适配；不影响高清原图。" },
       { key: "qq_official_draw_image_height", label: "官方 Bot 抽卡图片显示高度", type: "number", default: 220, min: 32, max: 2048, step: 1, hint: "Markdown 展示高度上限（像素），单抽与多抽均生效；不影响高清原图。" },

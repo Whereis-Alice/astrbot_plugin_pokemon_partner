@@ -104,6 +104,12 @@ class OfficialCommandTests(unittest.TestCase):
         private = self.run_command('cmd_partner_reset_group', Event('重置本群宝可梦', private=True))
         self.assertIn('仅支持群聊', text_of(private))
 
+    def test_official_handler_passes_plugin_context_for_optional_image_hosting(self):
+        self.plugin.config['qq_official_image_storage'] = 'imgbed'
+        self.run_command('cmd_owned_challenge', Event('宝可梦挑战'))
+        self.assertIs(self.transport.await_args.kwargs['context'], self.plugin.context)
+        self.assertEqual(self.transport.await_args.args[2]['qq_official_image_storage'], 'imgbed')
+
     def test_code_challenge_keeps_dex_selection_and_rounds(self):
         code = trainer_code(SCOPE, 'USER_OPENID_02')
         results = self.run_command('cmd_owned_challenge', Event(f'宝可梦挑战 25 @{code} 20'))

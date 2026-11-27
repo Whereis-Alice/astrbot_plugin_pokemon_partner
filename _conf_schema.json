@@ -176,6 +176,13 @@
     "options": ["auto", "raw", "template", "off"],
     "hint": "auto=自动发送精美 Markdown 与卡图，权限不足时回退；raw=原生自定义 Markdown；template=使用已审核 Markdown 模板；off=普通图文。QQ群和私聊自定义 Markdown 已开放，频道需要相应权限。官方 Bot 无合并转发，战报会合并到 Markdown 中，普通图文模式逐图发送。"
   },
+  "qq_official_image_storage": {
+    "description": "QQ 官方 Bot 图文发送方式",
+    "type": "string",
+    "default": "qq",
+    "options": ["qq", "imgbed"],
+    "hint": "qq=QQ 官方图片存储；imgbed=经图床摆渡上传原图，以公网 HTTPS 直链嵌入 Markdown。使用 imgbed 时需在图床摆渡启用跨插件上传，并允许 astrbot_plugin_pokemon_partner。图片准备失败时使用普通图文。"
+  },
   "qq_official_buttons": {
     "description": "QQ 官方 Bot 快捷按钮",
     "type": "bool",

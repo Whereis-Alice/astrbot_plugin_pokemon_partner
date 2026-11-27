@@ -95,6 +95,18 @@ class SettingsActionTests(unittest.TestCase):
                 self.assertEqual(self.config["battle_output_mode"], "card")
                 self.assertEqual(self.config_path.read_bytes(), before)
 
+    def test_qq_image_storage_persistence_and_invalid_value(self):
+        key = 'qq_official_image_storage'
+        for value in ('qq', 'imgbed', 'unknown'):
+            with self.subTest(value=value), patch.object(
+                self.ui, '_body', AsyncMock(return_value={'config': {key: value}})
+            ):
+                result = asyncio.run(self.ui.api_settings_save())
+                self.assertEqual(result['ok'], value != 'unknown')
+                expected = 'imgbed' if value == 'unknown' else value
+                self.assertEqual(json.loads(self.config_path.read_text(encoding='utf-8'))[key], expected)
+                self.assertEqual(asyncio.run(self.ui.api_settings())['config'][key], expected)
+
     def test_official_draw_image_sizes_persist_and_read_back(self):
         sizes = {"qq_official_draw_image_width": 128, "qq_official_draw_image_height": 220}
         for width, height in ((128, 220), (320, 480), (32, 2048)):

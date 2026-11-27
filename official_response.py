@@ -46,9 +46,10 @@ def official_response(handler):
         if not results:
             return
         config = dict(getattr(self, 'config', {}) or {})
+        context = getattr(self, 'context', None)
         if not config.get('qq_official_command_prefix'):
             try:
-                cfg = self.context.get_config(event.unified_msg_origin)
+                cfg = context.get_config(event.unified_msg_origin)
                 prefixes = cfg.get('wake_prefix', ['/'])
                 config['qq_official_command_prefix'] = str(prefixes[0]) if prefixes else ''
             except (AttributeError, TypeError, KeyError):
@@ -61,7 +62,8 @@ def official_response(handler):
             if not results:
                 return
         try:
-            sent = await adapt_results(event, results, config, keyboard_kind=_keyboard_kind(handler.__name__))
+            sent = await adapt_results(event, results, config,
+                                       keyboard_kind=_keyboard_kind(handler.__name__), context=context)
         except Exception as exc:
             # The adapter raises only when its first ordinary send was
             # explicitly rejected. It consumes all uncertain/partial sends.

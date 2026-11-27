@@ -16,12 +16,14 @@ import asyncio
 import base64
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 import hashlib
 import io
 import logging
 from pathlib import Path
 import re
 import tempfile
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 import uuid
 import zipfile
@@ -29,9 +31,23 @@ import zipfile
 import aiohttp
 from PIL import Image as PILImage
 
+try:
+    from .qq_imgbed import ImgbedError, upload_image as upload_imgbed_image
+    from .qq_media_storage import MATERIAL_COMPLETE, MATERIAL_PREPARE, media_storage
+except ImportError:
+    from qq_imgbed import ImgbedError, upload_image as upload_imgbed_image
+    from qq_media_storage import MATERIAL_COMPLETE, MATERIAL_PREPARE, media_storage
+
+if TYPE_CHECKING:
+    from astrbot.api.star import Context
+
 log = logging.getLogger(__name__)
 MARKDOWN_LIMIT = 3900
 MAX_IMAGE_BYTES = 10*1024*1024
+IMAGE_FORMATS = {
+    'JPEG': ('image/jpeg', 'jpeg'), 'PNG': ('image/png', 'png'),
+    'GIF': ('image/gif', 'gif'), 'WEBP': ('image/webp', 'webp'),
+}
 OFFICIAL_NAMES = frozenset({'qq_official', 'qqofficial'})
 TITLES = {
     'menu': '宝可梦研究站', 'draw': '今日宝可梦', 'collection': '我的宝可梦',
@@ -51,20 +67,26 @@ class ImageSource:
 class UploadedImage:
     image_id: str
     url: str
+    size: tuple[int, int]
 
 
 class QQRequestError(RuntimeError):
     """Retain HTTP outcome without logging platform response bodies or IDs."""
 
-    def __init__(self, status: int, code=None):
+    def __init__(self, status: int, code=None, *, operation: str = ''):
         self.status = status
         self.code = code if isinstance(code, int) or (
             isinstance(code, str) and re.fullmatch(r'\d{1,12}', code)) else None
-        super().__init__(f'QQ request HTTP {status}, code {self.code}')
+        stage = f' {operation}' if operation else ''
+        super().__init__(f'QQ request{stage} HTTP {status}, code {self.code}')
 
 
 def _error_summary(exc):
-    return str(exc) if isinstance(exc, QQRequestError) else type(exc).__name__
+    if isinstance(exc, (QQRequestError, ImgbedError)):
+        return str(exc)
+    if isinstance(exc, aiohttp.ClientResponseError):
+        return f'{type(exc).__name__} HTTP {exc.status}'
+    return type(exc).__name__
 
 
 def _get(value, key, default=None):
@@ -355,7 +377,9 @@ async def _api_request(api, method: str, path: str, payload=None):
         code = _get(result, 'err_code', _get(result, 'code'))
         if 200 <= response.status < 300 and code in (None, 0, '0', 304023, 304024, '304023', '304024'):
             return result
-        raise QQRequestError(response.status, code)
+        operation = {MATERIAL_PREPARE: 'material prepare',
+                     MATERIAL_COMPLETE: 'material complete'}.get(path, '')
+        raise QQRequestError(response.status, code, operation=operation)
 
 
 async def _put_image(url: str, data: bytes, content_type: str) -> str:
@@ -373,21 +397,27 @@ async def _put_image(url: str, data: bytes, content_type: str) -> str:
             return etag.lower()
 
 
+def _image_metadata(data: bytes) -> tuple[str, str, tuple[int, int]]:
+    with PILImage.open(io.BytesIO(data)) as image:
+        image_format = IMAGE_FORMATS.get(image.format)
+        size = image.size
+        image.verify()
+    if not image_format:
+        raise ValueError('Unsupported QQ hosted image format')
+    content_type, suffix = image_format
+    return content_type, suffix, size
+
+
 async def upload_markdown_image(event, data: bytes) -> UploadedImage:
     """Use the current official three-stage material protocol exactly."""
     if not data or len(data) > MAX_IMAGE_BYTES:
         raise ValueError('Card image is empty or exceeds the hosted-image size limit')
-    with PILImage.open(io.BytesIO(data)) as image:
-        format_name = str(image.format or '').upper()
-        image.verify()
-    content_type, suffix = {'JPEG': ('image/jpeg', 'jpeg'), 'PNG': ('image/png', 'png'),
-                            'GIF': ('image/gif', 'gif'), 'WEBP': ('image/webp', 'webp')}.get(
-                                format_name, ('', ''))
-    if not content_type:
-        raise ValueError('Unsupported QQ hosted image format')
+    content_type, suffix, size = _image_metadata(data)
     api = event.bot.api
+    storage = media_storage(api)
+    request = partial(_api_request, api)
     digest = hashlib.md5(data).hexdigest()
-    prepared = await _api_request(api, 'POST', '/v2/media-images/prepare', {
+    prepared = await storage.upload_step(request, MATERIAL_PREPARE, {
         'file_name': 'pokemon-card-'+uuid.uuid4().hex[:12]+'.'+suffix,
         'file_size': len(data), 'content_type': content_type,
         'md5': digest, 'sha1': hashlib.sha1(data).hexdigest(),
@@ -397,27 +427,29 @@ async def upload_markdown_image(event, data: bytes) -> UploadedImage:
     etag = await _put_image(str(prepared['presigned_url']), data, content_type)
     if etag != digest:
         raise ValueError('QQ material upload ETag does not match the card bytes')
-    completed = await _api_request(api, 'POST', '/v2/media-images/complete', {
+    completed = await storage.upload_step(request, MATERIAL_COMPLETE, {
         'upload_id': prepared['upload_id'], 'md5': etag,
     })
     if not isinstance(completed, Mapping) or not completed.get('image_id'):
         raise ValueError('Invalid QQ material completion response')
     url = str(completed.get('url') or '')
+    uploaded = UploadedImage(str(completed['image_id']), url, size)
     if not url.startswith('qqbot-media://image/v1/') or any(c in url for c in '\r\n()'):
-        await _cleanup_images(event, [UploadedImage(str(completed['image_id']), '')])
+        await _cleanup_images(event, [uploaded])
         raise ValueError('QQ material did not return a valid hosted-image reference')
-    return UploadedImage(str(completed['image_id']), url)
+    return uploaded
 
 
 async def _cleanup_images(event, images: Sequence[UploadedImage]) -> None:
-    # QQ copies the material into a sent message; deleting our temporary image
-    # does not alter that message. Never enumerate/delete another plugin's IDs.
+    if not images:
+        return
+    api = event.bot.api
+    storage = media_storage(api)
+    request = partial(_api_request, api)
+    # QQ stores a copy in the sent message. References still used by concurrent
+    # replies are kept until their final release.
     for image in images:
-        try:
-            await asyncio.wait_for(_api_request(event.bot.api, 'DELETE',
-                '/v2/media-images/'+quote(image.image_id, safe='')+'/delete'), timeout=5)
-        except Exception as exc:
-            log.warning('QQ card material cleanup failed (%s); original message retained', _error_summary(exc))
+        await storage.release(request, image.image_id)
 
 
 def _definite_rejection(exc: Exception) -> bool:
@@ -564,7 +596,8 @@ async def _legacy_batch(event, text: str, images: Sequence[ImageSource]) -> bool
 
 
 async def adapt_results(event, results: Sequence, config: Mapping | None = None,
-                        keyboard_kind='menu', *, prefix: str | None = None) -> bool:
+                        keyboard_kind='menu', *, prefix: str | None = None,
+                        context: Context | None = None) -> bool:
     """Send a complete command output in QQ's native layout; return consumed.
 
 False means no send occurred and the normal adapter may receive the results.
@@ -587,6 +620,7 @@ platforms and unsupported components are left to AstrBot's ordinary sender.
     mode = str(config.get('qq_official_mode', 'auto')).lower()
     if mode == 'off':
         return await _legacy_batch(event, text, images)
+    use_imgbed = config.get('qq_official_image_storage') == 'imgbed'
     owned = []
     image_refs = []
     post_started = False
@@ -599,15 +633,17 @@ platforms and unsupported components are left to AstrBot's ordinary sender.
 
     try:
         for image in images:
-            if image.data:
-                uploaded = await upload_markdown_image(event, image.data)
-                owned.append(uploaded)
-                with PILImage.open(io.BytesIO(image.data)) as source:
-                    width, height = source.size
-                image_refs.append((uploaded.url, width, height))
-            else:
+            if not image.data:
                 # The documented API also accepts a public external image URL.
                 image_refs.append((image.url, 640, 640))
+            elif use_imgbed:
+                content_type, suffix, size = _image_metadata(image.data)
+                url = await upload_imgbed_image(context, event, image.data, suffix, content_type)
+                image_refs.append((url, *size))
+            else:
+                uploaded = await upload_markdown_image(event, image.data)
+                owned.append(uploaded)
+                image_refs.append((uploaded.url, *uploaded.size))
         markdown = build_markdown(text, keyboard_kind, images=image_refs, config=config)
         if len(markdown) > MARKDOWN_LIMIT:
             return await fallback()
@@ -661,7 +697,8 @@ platforms and unsupported components are left to AstrBot's ordinary sender.
             _mark_sent(event, uncertain=True)
             log.warning('QQ output interrupted after send (%s); not duplicating result', _error_summary(exc))
             return True
-        log.warning('QQ hosted-card preparation unavailable (%s); using compatible output', type(exc).__name__)
+        log.warning('QQ hosted-card preparation unavailable (%s: %s); using compatible output',
+                    'imgbed' if use_imgbed else 'qq', _error_summary(exc))
         return await fallback()
     finally:
         await _cleanup_images(event, owned)
@@ -673,12 +710,13 @@ async def adapt_result(event, result, config: Mapping | None = None, keyboard_ki
 
 async def send_official(event, *, text: str, image_bytes: bytes | None = None,
                         keyboard_kind='menu', config: Mapping | None = None,
-                        prefix: str | None = None, **_unused) -> bool:
+                        prefix: str | None = None, context: Context | None = None, **_unused) -> bool:
     import astrbot.api.message_components as Comp
     components = [Comp.Plain(text)] if text else []
     if image_bytes:
         components.append(Comp.Image.fromBytes(image_bytes))
-    return await adapt_result(event, event.chain_result(components), config, keyboard_kind, prefix=prefix)
+    return await adapt_result(event, event.chain_result(components), config, keyboard_kind,
+                              prefix=prefix, context=context)
 
 
 __all__ = ['is_qq_official', 'adapt_result', 'adapt_results', 'send_official',

@@ -9,6 +9,7 @@ import io
 import os
 from pathlib import Path
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -43,6 +44,8 @@ class ProtocolSink:
 
     async def request(self, route, **kwargs):
         self.calls.append((route.method, route.path, deepcopy(kwargs)))
+        if route.method == 'GET':
+            return {'total': '0', 'images': [], 'next_cursor': ''}
         if route.path.endswith('/prepare'):
             self.prepared += 1
             return {'upload_id': f'upload-{self.prepared}',
@@ -311,6 +314,96 @@ class QQOfficialTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decoded, pages)
         self.assertTrue(all(chain.use_markdown_ is False for chain in event.sent))
 
+    async def test_imgbed_keeps_draw_markdown_layout_and_skips_qq_material_api(self):
+        event = Event(post_responses=[qq.QQRequestError(403), {'id': 'sent'}])
+        context = object()
+        pages = [card(size=(1024, 1600)), card('blue', (800, 1600), format='JPEG')]
+        urls = ['https://img.example.test/cards/one.png', 'https://img.example.test/cards/two.jpg']
+        text = '小智的今日宝可梦是 皮卡丘｜SSR·传说（NEW）\n今日剩余 0/1 次｜星尘10'
+        with patch.object(qq, 'upload_imgbed_image', AsyncMock(side_effect=urls)) as upload:
+            self.assertTrue(await qq.adapt_results(
+                event, self.results(event, pages, text), {'qq_official_image_storage': 'imgbed'},
+                keyboard_kind='draw', context=context))
+        self.assertEqual([c.args for c in upload.await_args_list], [
+            (context, event, pages[0], 'png', 'image/png'),
+            (context, event, pages[1], 'jpeg', 'image/jpeg'),
+        ])
+        self.assertEqual(event.sink.prepared, 0)
+        self.assertEqual(event.sink.deletions, [])
+        self.assertEqual(event.sent, [])
+        first, retry = [message[2] for message in event.sink.messages]
+        self.assertEqual(first['msg_type'], 2)
+        self.assertIn('keyboard', first)
+        self.assertNotIn('keyboard', retry)
+        self.assertEqual(first['markdown'], retry['markdown'])
+        markdown = first['markdown']['content']
+        self.assertIn('**✦ 皮卡丘｜SSR**（NEW）', markdown)
+        self.assertIn(f'![今日宝可梦 1 #128px #200px]({urls[0]})', markdown)
+        self.assertIn(f'![今日宝可梦 2 #110px #220px]({urls[1]})', markdown)
+
+    async def test_imgbed_partial_upload_failure_falls_back_to_all_original_images(self):
+        event = Event()
+        pages = [card('red'), card('blue')]
+        with patch.object(qq, 'upload_imgbed_image', AsyncMock(side_effect=[
+            'https://img.example.test/cards/one.png', qq.ImgbedError('forbidden'),
+        ])), self.assertLogs(qq.log, level='WARNING') as logs:
+            self.assertTrue(await qq.adapt_results(
+                event, self.results(event, pages), {'qq_official_image_storage': 'imgbed'}))
+        self.assertIn('imgbed: forbidden', logs.output[0])
+        self.assertEqual(event.sink.calls, [])
+        self.assertEqual(event.sent[0].chain[0].text, '完整结果')
+        self.assertEqual([base64.b64decode(c.file[9:]) for chain in event.sent for c in chain.chain
+                          if isinstance(c, Comp.Image)], pages)
+
+    async def test_qq_material_quota_logs_stage_and_falls_back_without_imgbed(self):
+        event = Event()
+        listing = {'total': '100', 'images': [{'file_name': 'another-plugin.png',
+                   'image_id': 'not-ours', 'created_at': '1700000000'}], 'next_cursor': ''}
+        session = Session([Response(200, listing),
+                           Response(400, {'code': '40035007', 'message': 'PRIVATE RESPONSE'}),
+                           Response(200, listing)])
+        event.bot.api._http = SimpleNamespace(check_session=AsyncMock(), _session=session,
+                                              _headers={}, timeout=10, is_sandbox=False)
+        with patch.object(qq, 'upload_imgbed_image', AsyncMock()) as upload:
+            with self.assertLogs(qq.log, level='WARNING') as logs:
+                self.assertTrue(await qq.adapt_results(event, self.results(event, [card()])))
+        upload.assert_not_awaited()
+        self.assertIn('material prepare HTTP 400, code 40035007', logs.output[0])
+        self.assertNotIn('PRIVATE RESPONSE', logs.output[0])
+        self.assertEqual([c['method'] for c in session.calls], ['GET', 'POST', 'GET'])
+        self.assertEqual(len(event.sent), 1)
+
+    async def test_qq_quota_recovery_retries_prepare_and_sends_the_markdown_once(self):
+        event = Event()
+        session = Session([
+            Response(200, {'total': '89', 'images': []}),
+            Response(400, {'code': '40035007'}),
+            Response(200, {'total': '100', 'images': [
+                {'file_name': 'pokemon-card-0123456789ab.png', 'image_id': 'old-card',
+                 'created_at': str(int(time.time()) - 3600)},
+            ]}),
+            Response(200, {}),
+            Response(200, {'upload_id': 'upload-retry', 'presigned_url': 'https://upload.example.test/card'}),
+            Response(200, {'image_id': 'new-card', 'url': 'qqbot-media://image/v1/new-card'}),
+            Response(200, {'id': 'sent-message'}),
+            Response(200, {}),
+        ])
+        event.bot.api._http = SimpleNamespace(check_session=AsyncMock(), _session=session,
+                                              _headers={}, timeout=10, is_sandbox=False)
+        image = card()
+        self.assertTrue(await qq.adapt_results(event, self.results(event, [image])))
+        api_base = 'https://api.bot.qq.com'
+        self.assertEqual([(c['method'], c['url'].removeprefix(api_base)) for c in session.calls], [
+            ('GET', '/v2/media-images'), ('POST', '/v2/media-images/prepare'),
+            ('GET', '/v2/media-images'), ('DELETE', '/v2/media-images/old-card/delete'),
+            ('POST', '/v2/media-images/prepare'), ('POST', '/v2/media-images/complete'),
+            ('POST', '/v2/groups/group-openid/messages'), ('DELETE', '/v2/media-images/new-card/delete'),
+        ])
+        self.assertEqual(session.calls[1]['json'], session.calls[4]['json'])
+        self.assertIn('qqbot-media://image/v1/new-card', session.calls[6]['json']['markdown']['content'])
+        self.assertEqual([args.args[1] for args in self.put_mock.await_args_list], [image])
+        self.assertEqual(event.sent, [])
+
     async def test_timeout_http500_and_missing_id_never_repeat_committed_result(self):
         for failure in (asyncio.TimeoutError(), ConnectionResetError(), qq.QQRequestError(500),
                         None, {}, {'success': True}):
@@ -360,8 +453,10 @@ class QQOfficialTests(unittest.IsolatedAsyncioTestCase):
         event = Event()
         pages = [card('red'), card('blue'), card('gold')]
         text = '字'*4500
-        self.assertTrue(await qq.adapt_results(event, self.results(event, pages, text),
-                                              {'qq_official_mode': 'off'}))
+        with patch.object(qq, 'upload_imgbed_image', AsyncMock()) as upload:
+            self.assertTrue(await qq.adapt_results(event, self.results(event, pages, text),
+                                                  {'qq_official_mode': 'off', 'qq_official_image_storage': 'imgbed'}))
+        upload.assert_not_awaited()
         self.assertEqual(len(event.sent), 3)
         self.assertEqual(event.files, [])
         self.assertEqual(''.join(c.text for chain in event.sent for c in chain.chain if isinstance(c, Comp.Plain)), text)
