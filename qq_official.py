@@ -149,9 +149,13 @@ def build_keyboard(event, kind='menu', *, prefix='', target_user_id='') -> dict 
         return None
     b = lambda label, command, **kw: _button(label, command, owner, prefix=prefix, **kw)
     if kind == 'draw':
-        rows = [[b('再抽一次', '今日宝可梦', primary=True), b('我的宝可梦', '我的宝可梦')],
-                [b('收集资料', '收集资料'), b('星尘兑换', '兑换宝可梦 ', enter=False)],
-                [b('本群训练家', '本群训练家'), b('我的编号', '训练家编号')]]
+        draw_id = getattr(event, '_pokemon_draw_id', '')
+        detail = [b('详细资料', f'抽卡详情 {draw_id}')] if (
+            isinstance(draw_id, str) and re.fullmatch(r'[0-9a-f]{12}', draw_id)
+        ) else []
+        rows = [[b('再抽一次', '今日宝可梦', primary=True), *detail, b('我的宝可梦', '我的宝可梦')],
+                [b('收集资料', '收集资料'), b('星尘兑换', '兑换宝可梦 ', enter=False),
+                 b('我的编号', '训练家编号')]]
     elif kind == 'collection':
         page, pages = getattr(event, '_pokemon_collection_pagination', (1, 1))
         navigation = []

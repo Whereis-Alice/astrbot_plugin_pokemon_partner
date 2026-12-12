@@ -679,7 +679,11 @@ class PokemonPartnerWebUI:
     @staticmethod
     def _merge_settings(config: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
         """对象配置逐项更新；未提交的同级设置与原映射均保持完整。"""
-        schema = json.loads((Path(__file__).parent / "_conf_schema.json").read_text(encoding="utf-8"))
+        try:
+            from .plugin_config import flat_schema
+        except ImportError:
+            from plugin_config import flat_schema
+        schema = flat_schema()
 
         def merge(before: Mapping[str, Any], updates: Mapping[str, Any], fields: Mapping[str, Any]) -> dict[str, Any]:
             result = dict(before)
@@ -697,7 +701,11 @@ class PokemonPartnerWebUI:
     @staticmethod
     def _validate_settings(merged: Mapping[str, Any], patch: Mapping[str, Any]) -> None:
         """Dashboard 写入沿用插件 schema，避免错误类型导致重载后失效。"""
-        schema = json.loads((Path(__file__).parent / "_conf_schema.json").read_text(encoding="utf-8"))
+        try:
+            from .plugin_config import flat_schema
+        except ImportError:
+            from plugin_config import flat_schema
+        schema = flat_schema()
 
         def validate(values: Mapping[str, Any], fields: Mapping[str, Any]) -> None:
             for key, value in values.items():
@@ -744,8 +752,12 @@ class PokemonPartnerWebUI:
         before = dict(config)
         save = getattr(config, "save_config", None)
         try:
-            config.clear()
-            config.update(dict(merged))
+            replace_flat = getattr(config, "replace_flat", None)
+            if callable(replace_flat):
+                replace_flat(merged)
+            else:
+                config.clear()
+                config.update(dict(merged))
             if callable(save):
                 save()
             # 重新初始化成功后才算保存成功；失败会恢复配置与旧运行实例。
@@ -762,8 +774,11 @@ class PokemonPartnerWebUI:
             if api is not None:
                 api.timeout = int(merged.get("pokeapi_timeout", 15))
         except Exception:
-            config.clear()
-            config.update(before)
+            if callable(replace_flat):
+                replace_flat(before)
+            else:
+                config.clear()
+                config.update(before)
             if callable(save):
                 try:
                     save()

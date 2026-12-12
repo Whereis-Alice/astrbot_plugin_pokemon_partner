@@ -100,6 +100,8 @@ data/plugin_data/astrbot_plugin_pokemon_partner/artwork/
 
 ## 配置说明
 
+AstrBot 插件设置页已按抽卡、稀有度、星尘、卡片、QQ 官方 Bot、网络图鉴和冠军赛分组折叠。升级时会把旧版平铺配置迁入分类，配置值和插件管理台里的键名保持兼容。
+
 ### 抽卡与概率
 
 | 配置项 | 默认值 | 说明 |

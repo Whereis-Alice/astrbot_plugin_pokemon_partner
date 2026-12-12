@@ -1,30 +1,481 @@
 {
+  "draw_settings": {
+    "type": "object",
+    "description": "抽卡与次数",
+    "collapsed": true,
+    "config_group": true,
+    "items": {
+      "gacha_enabled": {
+        "description": "启用宝可梦抽取",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后不加载抽卡系统，也不响应「今日宝可梦」；图鉴、普通对战和冠军赛功能不受影响。"
+      },
+      "draws_per_command": {
+        "description": "每次召唤的宝可梦数量",
+        "type": "int",
+        "default": 1,
+        "slider": {
+          "min": 1,
+          "max": 10,
+          "step": 1
+        },
+        "hint": "每次成功发送「今日宝可梦」固定抽这么多只，只消耗 1 次召唤额度。设为 10 就是一次十连；默认 1。"
+      },
+      "daily_draw_limit": {
+        "description": "每日召唤次数",
+        "type": "int",
+        "default": 3,
+        "slider": {
+          "min": 0,
+          "max": 50,
+          "step": 1
+        },
+        "hint": "每位用户每天可以成功召唤几次，按服务器本地日期重置；一次十连也只扣 1 次。每次数量设为 10、此项设为 1，就是每天十连一次。0 表示仅可使用里程碑等额外召唤次数。"
+      },
+      "draw_cooldown_seconds": {
+        "description": "召唤冷却（秒）",
+        "type": "float",
+        "default": 3.0,
+        "slider": {
+          "min": 0,
+          "max": 60,
+          "step": 0.5
+        },
+        "hint": "两次召唤之间的最短间隔，防止连点刷屏。0 表示不限制。"
+      }
+    }
+  },
+  "rarity_settings": {
+    "type": "object",
+    "description": "稀有度与保底",
+    "collapsed": true,
+    "config_group": true,
+    "items": {
+      "rarity_weights": {
+        "description": "稀有度概率权重（四档）",
+        "type": "object",
+        "hint": "按权重归一化计算概率，不要求总和为 100。例如 55/30/12/3 即 55%/30%/12%/3%。某一档填 0 即不再产出该稀有度。",
+        "items": {
+          "C": {
+            "description": "普通（C）权重",
+            "type": "int",
+            "default": 55
+          },
+          "R": {
+            "description": "稀有（R）权重",
+            "type": "int",
+            "default": 30
+          },
+          "SR": {
+            "description": "史诗（SR）权重",
+            "type": "int",
+            "default": 12
+          },
+          "SSR": {
+            "description": "传说（SSR）权重",
+            "type": "int",
+            "default": 3
+          }
+        }
+      },
+      "rare_min_bst": {
+        "description": "R 稀有度最低种族值总和",
+        "type": "int",
+        "default": 400,
+        "hint": "种族值总和 >= 此值且 < SR 阈值为 R。"
+      },
+      "super_rare_min_bst": {
+        "description": "SR 稀有度最低种族值总和",
+        "type": "int",
+        "default": 480
+      },
+      "ultra_rare_min_bst": {
+        "description": "SSR 稀有度最低种族值总和",
+        "type": "int",
+        "default": 580,
+        "hint": "三个阈值必须严格递增。默认 400/480/580，对应普通/稀有/史诗/传说四档。"
+      },
+      "ssr_pity_after": {
+        "description": "SSR 保底次数",
+        "type": "int",
+        "default": 30,
+        "slider": {
+          "min": 0,
+          "max": 200,
+          "step": 1
+        },
+        "hint": "按每只宝可梦计数，一次十连计 10 次。如设为 30，前 29 只未出 SSR 时，第 30 只必出。0 表示关闭，卡池无 SSR 时不生效。计数按用户分别保存。"
+      },
+      "new_pity_after": {
+        "description": "新宝可梦保底次数",
+        "type": "int",
+        "default": 0,
+        "slider": {
+          "min": 0,
+          "max": 200,
+          "step": 1
+        },
+        "hint": "按每只宝可梦计数。连续这么多只重复后，下一只优先未拥有。与 SSR 保底同时触发时先保证 SSR，新宝可梦保底进度保留。0 表示关闭。"
+      },
+      "allow_duplicate_draw": {
+        "description": "允许抽到已拥有的宝可梦",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后从全卡池优先寻找尚未拥有的宝可梦；全部拥有后仍可能重复。强制 SSR 保底优先于避免重复，重复仍折算星尘。"
+      },
+      "include_alternate_forms": {
+        "description": "把地区形态/超级进化等形态计入卡池",
+        "type": "bool",
+        "default": false,
+        "hint": "默认收录 1025 个默认形态。开启后加入可用的地区、超级进化等形态，实际数量以抽取概率页面为准。关闭不会删除已获得的形态。"
+      },
+      "shiny_chance_percent": {
+        "description": "闪光概率（百分比）",
+        "type": "float",
+        "default": 1.5,
+        "slider": {
+          "min": 0,
+          "max": 20,
+          "step": 0.1
+        },
+        "hint": "每次抽取独立判定。闪光与普通分开收藏，重复闪光折算更多星尘。"
+      }
+    }
+  },
+  "dust_settings": {
+    "type": "object",
+    "description": "星尘经济",
+    "collapsed": true,
+    "config_group": true,
+    "items": {
+      "duplicate_dust": {
+        "description": "重复宝可梦折算星尘",
+        "type": "object",
+        "hint": "抽到已拥有的同稀有度宝可梦时获得。若重复的是闪光形态，还会乘以「闪光星尘倍率」。",
+        "items": {
+          "C": {
+            "description": "普通重复",
+            "type": "int",
+            "default": 2
+          },
+          "R": {
+            "description": "稀有重复",
+            "type": "int",
+            "default": 6
+          },
+          "SR": {
+            "description": "史诗重复",
+            "type": "int",
+            "default": 20
+          },
+          "SSR": {
+            "description": "传说重复",
+            "type": "int",
+            "default": 80
+          }
+        }
+      },
+      "spark_costs": {
+        "description": "星尘兑换价格",
+        "type": "object",
+        "hint": "用星尘定向兑换未拥有宝可梦的价格。闪光兑换会乘以「闪光兑换倍率」。",
+        "items": {
+          "C": {
+            "description": "普通",
+            "type": "int",
+            "default": 20
+          },
+          "R": {
+            "description": "稀有",
+            "type": "int",
+            "default": 60
+          },
+          "SR": {
+            "description": "史诗",
+            "type": "int",
+            "default": 150
+          },
+          "SSR": {
+            "description": "传说",
+            "type": "int",
+            "default": 400
+          }
+        }
+      },
+      "shiny_dust_multiplier": {
+        "description": "闪光重复星尘倍率",
+        "type": "float",
+        "default": 3.0,
+        "slider": {
+          "min": 1,
+          "max": 20,
+          "step": 0.5
+        }
+      },
+      "shiny_spark_multiplier": {
+        "description": "闪光兑换价格倍率",
+        "type": "float",
+        "default": 4.0,
+        "slider": {
+          "min": 1,
+          "max": 20,
+          "step": 0.5
+        }
+      }
+    }
+  },
+  "card_settings": {
+    "type": "object",
+    "description": "卡片与对战",
+    "collapsed": true,
+    "config_group": true,
+    "items": {
+      "images_dir": {
+        "description": "宝可梦图片目录",
+        "type": "string",
+        "default": "",
+        "hint": "指向 pokemon-dataset-zh/data/images 目录（含 official/home 子目录）。留空则卡片不带本地立绘，按下方网络图回退。"
+      },
+      "enable_image_card": {
+        "description": "启用图片卡片",
+        "type": "bool",
+        "default": true,
+        "hint": "宝可梦指令以图片卡片返回；关闭后返回纯文本，也会将对战卡片与图片合并转发改为文本。今日宝可梦及对战卡片渲染失败时自动回退文本。"
+      },
+      "daily_card_style": {
+        "description": "今日宝可梦卡面风格",
+        "type": "string",
+        "default": "classic",
+        "options": [
+          "classic",
+          "tcg",
+          "yugioh"
+        ],
+        "hint": "classic=现有稀有度卡面（默认）；tcg=参考 Pokémon TCG 的收藏卡面；yugioh=参考游戏王的收藏卡面。三套均发送文字提示与纯卡牌图片，弱点、抗性、免疫以属性图标展示。多抽保留单牌原始像素，每张结果图最多四张卡。仅切换今日宝可梦的单抽和多抽卡面，收藏、图鉴与对战卡不受影响。关闭图片卡片时使用文本。"
+      },
+      "yugioh_profile_black_bold": {
+        "description": "游戏王简介纯黑粗体",
+        "type": "bool",
+        "default": false,
+        "hint": "仅影响游戏王卡面「今日宝可梦」单抽和多抽的简介正文。开启后使用纯黑粗体，默认沿用当前字体；其他文字和卡面不变。"
+      },
+      "battle_output_mode": {
+        "description": "对战战报发送方式",
+        "type": "string",
+        "default": "card",
+        "options": [
+          "card",
+          "card_forward",
+          "forward",
+          "text"
+        ],
+        "hint": "card=三张精美卡片（默认）：封面、双方配招与效果长图、完整对战过程长图；card_forward=将所有图片合并转发（QQ/OneBot）；forward=文字合并转发；text=文本。命令末尾可加「卡片」「图片转发」「转发」「文本」临时覆盖。图片转发不支持或发送失败时改为普通卡片，图片生成失败时回退文本。"
+      },
+      "wishmaker_style": {
+        "description": "许愿星结果输出样式",
+        "type": "string",
+        "default": "image",
+        "options": [
+          "image",
+          "markdown"
+        ],
+        "hint": "image=图片卡片（默认）；markdown=markdown 文本，适用于天然渲染 markdown 的平台。"
+      }
+    }
+  },
+  "official_qq_settings": {
+    "type": "object",
+    "description": "QQ 官方 Bot",
+    "collapsed": true,
+    "config_group": true,
+    "items": {
+      "qq_official_mode": {
+        "description": "QQ 官方 Bot 富文本模式",
+        "type": "string",
+        "default": "auto",
+        "options": [
+          "auto",
+          "raw",
+          "template",
+          "off"
+        ],
+        "hint": "auto=自动发送精美 Markdown 与卡图，权限不足时回退；raw=原生自定义 Markdown；template=使用已审核 Markdown 模板；off=普通图文。QQ群和私聊自定义 Markdown 已开放，频道需要相应权限。官方 Bot 无合并转发，战报会合并到 Markdown 中，普通图文模式逐图发送。"
+      },
+      "qq_official_image_storage": {
+        "description": "QQ 官方 Bot 图文发送方式",
+        "type": "string",
+        "default": "qq",
+        "options": [
+          "qq",
+          "imgbed"
+        ],
+        "hint": "qq=QQ 官方图片存储；imgbed=经图床摆渡上传原图，以公网 HTTPS 直链嵌入 Markdown。使用 imgbed 时需在图床摆渡启用跨插件上传，并允许 astrbot_plugin_pokemon_partner。图片准备失败时使用普通图文。"
+      },
+      "qq_official_buttons": {
+        "description": "QQ 官方 Bot 快捷按钮",
+        "type": "bool",
+        "default": true,
+        "hint": "按钮权限与 Markdown 权限独立；权限不足时去掉按钮，保留富文本和卡图。操作按钮限定当前训练家；需要填写的命令先填入输入框。"
+      },
+      "qq_official_draw_image_width": {
+        "description": "官方 Bot 抽卡图片显示宽度",
+        "type": "int",
+        "default": 128,
+        "slider": {
+          "min": 32,
+          "max": 2048,
+          "step": 1
+        },
+        "hint": "Markdown 中的图片显示宽度上限（32–2048 像素），与高度一起等比适配，减少消息占用；不影响上传的高清原图。仅影响官方 Bot 的抽卡图片。"
+      },
+      "qq_official_draw_image_height": {
+        "description": "官方 Bot 抽卡图片显示高度",
+        "type": "int",
+        "default": 220,
+        "slider": {
+          "min": 32,
+          "max": 2048,
+          "step": 1
+        },
+        "hint": "Markdown 中的图片显示高度上限（32–2048 像素），与宽度一起等比适配，单抽和多抽均生效；不影响上传的高清原图。仅影响官方 Bot 的抽卡图片。"
+      },
+      "qq_official_keyboard_id": {
+        "description": "QQ 官方 Bot 按钮模板 ID",
+        "type": "string",
+        "default": "",
+        "hint": "留空使用自定义按钮（需相应权限）；填入已审批的按钮模板 ID 时优先使用模板。模板按钮内容由 QQ 开放平台管理。"
+      },
+      "qq_official_markdown_template_id": {
+        "description": "QQ 官方 Bot Markdown 模板 ID",
+        "type": "string",
+        "default": "",
+        "hint": "仅 template 模式需要。群和私聊使用 auto/raw 模式无需申请 Markdown 模板。"
+      },
+      "qq_official_markdown_title_key": {
+        "description": "QQ Markdown 模板标题参数名",
+        "type": "string",
+        "default": "title"
+      },
+      "qq_official_markdown_body_key": {
+        "description": "QQ Markdown 模板正文参数名",
+        "type": "string",
+        "default": "body",
+        "hint": "模板应包含标题与正文两个文本参数，正文承载提示和卡图。按开放平台模板实际参数名填写。"
+      },
+      "qq_official_command_prefix": {
+        "description": "QQ 官方 Bot 按钮指令前缀",
+        "type": "string",
+        "default": "",
+        "hint": "留空自动读取当前 AstrBot 会话配置的唤醒前缀，通常是 /。若使用其它前缀可在此填写。"
+      }
+    }
+  },
+  "data_settings": {
+    "type": "object",
+    "description": "图鉴与网络",
+    "collapsed": true,
+    "config_group": true,
+    "items": {
+      "fallback_web_image": {
+        "description": "本地立绘缺失时使用网络官方图",
+        "type": "bool",
+        "default": true,
+        "hint": "从 PokéAPI 官方图源下载立绘渲染卡片（仅默认形态）；无外网环境可关闭。"
+      },
+      "pokeapi_enabled": {
+        "description": "启用 PokéAPI 补充查询",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后不使用 PokéAPI（本地调试/离线环境建议关闭），仅保留本地图鉴与本地属性表。"
+      },
+      "pokeapi_timeout": {
+        "description": "PokéAPI 请求超时（秒）",
+        "type": "int",
+        "default": 15
+      }
+    }
+  },
+  "champions_settings": {
+    "type": "object",
+    "description": "冠军赛",
+    "collapsed": true,
+    "config_group": true,
+    "items": {
+      "champions_db_path": {
+        "description": "冠军赛数据库路径",
+        "type": "string",
+        "default": "",
+        "hint": "champions.db 的路径。留空则使用 AstrBot 数据目录 data/plugin_data/astrbot_plugin_pokemon_partner/champions.db（与抓取脚本默认一致）。"
+      },
+      "champions_default_format": {
+        "description": "冠军赛默认对战格式",
+        "type": "string",
+        "default": "single",
+        "options": [
+          "single",
+          "double"
+        ],
+        "hint": "single=单打（默认），double=双打。"
+      },
+      "champions_top_n": {
+        "description": "冠军排名默认条数",
+        "type": "int",
+        "default": 10,
+        "slider": {
+          "min": 1,
+          "max": 50,
+          "step": 1
+        }
+      }
+    }
+  },
   "gacha_enabled": {
     "description": "启用宝可梦抽取",
     "type": "bool",
     "default": true,
-    "hint": "关闭后不加载抽卡系统，也不响应「今日宝可梦」；图鉴、普通对战和冠军赛功能不受影响。"
+    "hint": "关闭后不加载抽卡系统，也不响应「今日宝可梦」；图鉴、普通对战和冠军赛功能不受影响。",
+    "invisible": true,
+    "config_key": "gacha_enabled"
   },
   "draws_per_command": {
     "description": "每次召唤的宝可梦数量",
     "type": "int",
     "default": 1,
-    "slider": {"min": 1, "max": 10, "step": 1},
-    "hint": "每次成功发送「今日宝可梦」固定抽这么多只，只消耗 1 次召唤额度。设为 10 就是一次十连；默认 1。"
+    "slider": {
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    "hint": "每次成功发送「今日宝可梦」固定抽这么多只，只消耗 1 次召唤额度。设为 10 就是一次十连；默认 1。",
+    "invisible": true,
+    "config_key": "draws_per_command"
   },
   "daily_draw_limit": {
     "description": "每日召唤次数",
     "type": "int",
     "default": 3,
-    "slider": {"min": 0, "max": 50, "step": 1},
-    "hint": "每位用户每天可以成功召唤几次，按服务器本地日期重置；一次十连也只扣 1 次。每次数量设为 10、此项设为 1，就是每天十连一次。0 表示仅可使用里程碑等额外召唤次数。"
+    "slider": {
+      "min": 0,
+      "max": 50,
+      "step": 1
+    },
+    "hint": "每位用户每天可以成功召唤几次，按服务器本地日期重置；一次十连也只扣 1 次。每次数量设为 10、此项设为 1，就是每天十连一次。0 表示仅可使用里程碑等额外召唤次数。",
+    "invisible": true,
+    "config_key": "daily_draw_limit"
   },
   "draw_cooldown_seconds": {
     "description": "召唤冷却（秒）",
     "type": "float",
     "default": 3.0,
-    "slider": {"min": 0, "max": 60, "step": 0.5},
-    "hint": "两次召唤之间的最短间隔，防止连点刷屏。0 表示不限制。"
+    "slider": {
+      "min": 0,
+      "max": 60,
+      "step": 0.5
+    },
+    "hint": "两次召唤之间的最短间隔，防止连点刷屏。0 表示不限制。",
+    "invisible": true,
+    "config_key": "draw_cooldown_seconds"
   },
   "rarity_weights": {
     "description": "稀有度概率权重（四档）",
@@ -51,228 +502,391 @@
         "type": "int",
         "default": 3
       }
-    }
+    },
+    "invisible": true,
+    "config_key": "rarity_weights"
   },
   "rare_min_bst": {
     "description": "R 稀有度最低种族值总和",
     "type": "int",
     "default": 400,
-    "hint": "种族值总和 >= 此值且 < SR 阈值为 R。"
+    "hint": "种族值总和 >= 此值且 < SR 阈值为 R。",
+    "invisible": true,
+    "config_key": "rare_min_bst"
   },
   "super_rare_min_bst": {
     "description": "SR 稀有度最低种族值总和",
     "type": "int",
-    "default": 480
+    "default": 480,
+    "invisible": true,
+    "config_key": "super_rare_min_bst"
   },
   "ultra_rare_min_bst": {
     "description": "SSR 稀有度最低种族值总和",
     "type": "int",
     "default": 580,
-    "hint": "三个阈值必须严格递增。默认 400/480/580，对应普通/稀有/史诗/传说四档。"
+    "hint": "三个阈值必须严格递增。默认 400/480/580，对应普通/稀有/史诗/传说四档。",
+    "invisible": true,
+    "config_key": "ultra_rare_min_bst"
   },
   "ssr_pity_after": {
     "description": "SSR 保底次数",
     "type": "int",
     "default": 30,
-    "slider": {"min": 0, "max": 200, "step": 1},
-    "hint": "按每只宝可梦计数，一次十连计 10 次。如设为 30，前 29 只未出 SSR 时，第 30 只必出。0 表示关闭，卡池无 SSR 时不生效。计数按用户分别保存。"
+    "slider": {
+      "min": 0,
+      "max": 200,
+      "step": 1
+    },
+    "hint": "按每只宝可梦计数，一次十连计 10 次。如设为 30，前 29 只未出 SSR 时，第 30 只必出。0 表示关闭，卡池无 SSR 时不生效。计数按用户分别保存。",
+    "invisible": true,
+    "config_key": "ssr_pity_after"
   },
   "new_pity_after": {
     "description": "新宝可梦保底次数",
     "type": "int",
     "default": 0,
-    "slider": {"min": 0, "max": 200, "step": 1},
-    "hint": "按每只宝可梦计数。连续这么多只重复后，下一只优先未拥有。与 SSR 保底同时触发时先保证 SSR，新宝可梦保底进度保留。0 表示关闭。"
+    "slider": {
+      "min": 0,
+      "max": 200,
+      "step": 1
+    },
+    "hint": "按每只宝可梦计数。连续这么多只重复后，下一只优先未拥有。与 SSR 保底同时触发时先保证 SSR，新宝可梦保底进度保留。0 表示关闭。",
+    "invisible": true,
+    "config_key": "new_pity_after"
   },
   "allow_duplicate_draw": {
     "description": "允许抽到已拥有的宝可梦",
     "type": "bool",
     "default": true,
-    "hint": "关闭后从全卡池优先寻找尚未拥有的宝可梦；全部拥有后仍可能重复。强制 SSR 保底优先于避免重复，重复仍折算星尘。"
+    "hint": "关闭后从全卡池优先寻找尚未拥有的宝可梦；全部拥有后仍可能重复。强制 SSR 保底优先于避免重复，重复仍折算星尘。",
+    "invisible": true,
+    "config_key": "allow_duplicate_draw"
   },
   "include_alternate_forms": {
     "description": "把地区形态/超级进化等形态计入卡池",
     "type": "bool",
     "default": false,
-    "hint": "默认收录 1025 个默认形态。开启后加入可用的地区、超级进化等形态，实际数量以抽取概率页面为准。关闭不会删除已获得的形态。"
+    "hint": "默认收录 1025 个默认形态。开启后加入可用的地区、超级进化等形态，实际数量以抽取概率页面为准。关闭不会删除已获得的形态。",
+    "invisible": true,
+    "config_key": "include_alternate_forms"
   },
   "shiny_chance_percent": {
     "description": "闪光概率（百分比）",
     "type": "float",
     "default": 1.5,
-    "slider": {"min": 0, "max": 20, "step": 0.1},
-    "hint": "每次抽取独立判定。闪光与普通分开收藏，重复闪光折算更多星尘。"
+    "slider": {
+      "min": 0,
+      "max": 20,
+      "step": 0.1
+    },
+    "hint": "每次抽取独立判定。闪光与普通分开收藏，重复闪光折算更多星尘。",
+    "invisible": true,
+    "config_key": "shiny_chance_percent"
   },
   "duplicate_dust": {
     "description": "重复宝可梦折算星尘",
     "type": "object",
     "hint": "抽到已拥有的同稀有度宝可梦时获得。若重复的是闪光形态，还会乘以「闪光星尘倍率」。",
     "items": {
-      "C": {"description": "普通重复", "type": "int", "default": 2},
-      "R": {"description": "稀有重复", "type": "int", "default": 6},
-      "SR": {"description": "史诗重复", "type": "int", "default": 20},
-      "SSR": {"description": "传说重复", "type": "int", "default": 80}
-    }
+      "C": {
+        "description": "普通重复",
+        "type": "int",
+        "default": 2
+      },
+      "R": {
+        "description": "稀有重复",
+        "type": "int",
+        "default": 6
+      },
+      "SR": {
+        "description": "史诗重复",
+        "type": "int",
+        "default": 20
+      },
+      "SSR": {
+        "description": "传说重复",
+        "type": "int",
+        "default": 80
+      }
+    },
+    "invisible": true,
+    "config_key": "duplicate_dust"
   },
   "spark_costs": {
     "description": "星尘兑换价格",
     "type": "object",
     "hint": "用星尘定向兑换未拥有宝可梦的价格。闪光兑换会乘以「闪光兑换倍率」。",
     "items": {
-      "C": {"description": "普通", "type": "int", "default": 20},
-      "R": {"description": "稀有", "type": "int", "default": 60},
-      "SR": {"description": "史诗", "type": "int", "default": 150},
-      "SSR": {"description": "传说", "type": "int", "default": 400}
-    }
+      "C": {
+        "description": "普通",
+        "type": "int",
+        "default": 20
+      },
+      "R": {
+        "description": "稀有",
+        "type": "int",
+        "default": 60
+      },
+      "SR": {
+        "description": "史诗",
+        "type": "int",
+        "default": 150
+      },
+      "SSR": {
+        "description": "传说",
+        "type": "int",
+        "default": 400
+      }
+    },
+    "invisible": true,
+    "config_key": "spark_costs"
   },
   "shiny_dust_multiplier": {
     "description": "闪光重复星尘倍率",
     "type": "float",
     "default": 3.0,
-    "slider": {"min": 1, "max": 20, "step": 0.5}
+    "slider": {
+      "min": 1,
+      "max": 20,
+      "step": 0.5
+    },
+    "invisible": true,
+    "config_key": "shiny_dust_multiplier"
   },
   "shiny_spark_multiplier": {
     "description": "闪光兑换价格倍率",
     "type": "float",
     "default": 4.0,
-    "slider": {"min": 1, "max": 20, "step": 0.5}
+    "slider": {
+      "min": 1,
+      "max": 20,
+      "step": 0.5
+    },
+    "invisible": true,
+    "config_key": "shiny_spark_multiplier"
   },
   "images_dir": {
     "description": "宝可梦图片目录",
     "type": "string",
     "default": "",
-    "hint": "指向 pokemon-dataset-zh/data/images 目录（含 official/home 子目录）。留空则卡片不带本地立绘，按下方网络图回退。"
+    "hint": "指向 pokemon-dataset-zh/data/images 目录（含 official/home 子目录）。留空则卡片不带本地立绘，按下方网络图回退。",
+    "invisible": true,
+    "config_key": "images_dir"
   },
   "enable_image_card": {
     "description": "启用图片卡片",
     "type": "bool",
     "default": true,
-    "hint": "宝可梦指令以图片卡片返回；关闭后返回纯文本，也会将对战卡片与图片合并转发改为文本。今日宝可梦及对战卡片渲染失败时自动回退文本。"
+    "hint": "宝可梦指令以图片卡片返回；关闭后返回纯文本，也会将对战卡片与图片合并转发改为文本。今日宝可梦及对战卡片渲染失败时自动回退文本。",
+    "invisible": true,
+    "config_key": "enable_image_card"
   },
   "daily_card_style": {
     "description": "今日宝可梦卡面风格",
     "type": "string",
     "default": "classic",
-    "options": ["classic", "tcg", "yugioh"],
-    "hint": "classic=现有稀有度卡面（默认）；tcg=参考 Pokémon TCG 的收藏卡面；yugioh=参考游戏王的收藏卡面。三套均发送文字提示与纯卡牌图片，弱点、抗性、免疫以属性图标展示。多抽保留单牌原始像素，每张结果图最多四张卡。仅切换今日宝可梦的单抽和多抽卡面，收藏、图鉴与对战卡不受影响。关闭图片卡片时使用文本。"
+    "options": [
+      "classic",
+      "tcg",
+      "yugioh"
+    ],
+    "hint": "classic=现有稀有度卡面（默认）；tcg=参考 Pokémon TCG 的收藏卡面；yugioh=参考游戏王的收藏卡面。三套均发送文字提示与纯卡牌图片，弱点、抗性、免疫以属性图标展示。多抽保留单牌原始像素，每张结果图最多四张卡。仅切换今日宝可梦的单抽和多抽卡面，收藏、图鉴与对战卡不受影响。关闭图片卡片时使用文本。",
+    "invisible": true,
+    "config_key": "daily_card_style"
   },
   "yugioh_profile_black_bold": {
     "description": "游戏王简介纯黑粗体",
     "type": "bool",
     "default": false,
-    "hint": "仅影响游戏王卡面「今日宝可梦」单抽和多抽的简介正文。开启后使用纯黑粗体，默认沿用当前字体；其他文字和卡面不变。"
+    "hint": "仅影响游戏王卡面「今日宝可梦」单抽和多抽的简介正文。开启后使用纯黑粗体，默认沿用当前字体；其他文字和卡面不变。",
+    "invisible": true,
+    "config_key": "yugioh_profile_black_bold"
   },
   "battle_output_mode": {
     "description": "对战战报发送方式",
     "type": "string",
     "default": "card",
-    "options": ["card", "card_forward", "forward", "text"],
-    "hint": "card=三张精美卡片（默认）：封面、双方配招与效果长图、完整对战过程长图；card_forward=将所有图片合并转发（QQ/OneBot）；forward=文字合并转发；text=文本。命令末尾可加「卡片」「图片转发」「转发」「文本」临时覆盖。图片转发不支持或发送失败时改为普通卡片，图片生成失败时回退文本。"
+    "options": [
+      "card",
+      "card_forward",
+      "forward",
+      "text"
+    ],
+    "hint": "card=三张精美卡片（默认）：封面、双方配招与效果长图、完整对战过程长图；card_forward=将所有图片合并转发（QQ/OneBot）；forward=文字合并转发；text=文本。命令末尾可加「卡片」「图片转发」「转发」「文本」临时覆盖。图片转发不支持或发送失败时改为普通卡片，图片生成失败时回退文本。",
+    "invisible": true,
+    "config_key": "battle_output_mode"
   },
   "qq_official_mode": {
     "description": "QQ 官方 Bot 富文本模式",
     "type": "string",
     "default": "auto",
-    "options": ["auto", "raw", "template", "off"],
-    "hint": "auto=自动发送精美 Markdown 与卡图，权限不足时回退；raw=原生自定义 Markdown；template=使用已审核 Markdown 模板；off=普通图文。QQ群和私聊自定义 Markdown 已开放，频道需要相应权限。官方 Bot 无合并转发，战报会合并到 Markdown 中，普通图文模式逐图发送。"
+    "options": [
+      "auto",
+      "raw",
+      "template",
+      "off"
+    ],
+    "hint": "auto=自动发送精美 Markdown 与卡图，权限不足时回退；raw=原生自定义 Markdown；template=使用已审核 Markdown 模板；off=普通图文。QQ群和私聊自定义 Markdown 已开放，频道需要相应权限。官方 Bot 无合并转发，战报会合并到 Markdown 中，普通图文模式逐图发送。",
+    "invisible": true,
+    "config_key": "qq_official_mode"
   },
   "qq_official_image_storage": {
     "description": "QQ 官方 Bot 图文发送方式",
     "type": "string",
     "default": "qq",
-    "options": ["qq", "imgbed"],
-    "hint": "qq=QQ 官方图片存储；imgbed=经图床摆渡上传原图，以公网 HTTPS 直链嵌入 Markdown。使用 imgbed 时需在图床摆渡启用跨插件上传，并允许 astrbot_plugin_pokemon_partner。图片准备失败时使用普通图文。"
+    "options": [
+      "qq",
+      "imgbed"
+    ],
+    "hint": "qq=QQ 官方图片存储；imgbed=经图床摆渡上传原图，以公网 HTTPS 直链嵌入 Markdown。使用 imgbed 时需在图床摆渡启用跨插件上传，并允许 astrbot_plugin_pokemon_partner。图片准备失败时使用普通图文。",
+    "invisible": true,
+    "config_key": "qq_official_image_storage"
   },
   "qq_official_buttons": {
     "description": "QQ 官方 Bot 快捷按钮",
     "type": "bool",
     "default": true,
-    "hint": "按钮权限与 Markdown 权限独立；权限不足时去掉按钮，保留富文本和卡图。操作按钮限定当前训练家；需要填写的命令先填入输入框。"
+    "hint": "按钮权限与 Markdown 权限独立；权限不足时去掉按钮，保留富文本和卡图。操作按钮限定当前训练家；需要填写的命令先填入输入框。",
+    "invisible": true,
+    "config_key": "qq_official_buttons"
   },
   "qq_official_draw_image_width": {
     "description": "官方 Bot 抽卡图片显示宽度",
     "type": "int",
     "default": 128,
-    "slider": {"min": 32, "max": 2048, "step": 1},
-    "hint": "Markdown 中的图片显示宽度上限（32–2048 像素），与高度一起等比适配，减少消息占用；不影响上传的高清原图。仅影响官方 Bot 的抽卡图片。"
+    "slider": {
+      "min": 32,
+      "max": 2048,
+      "step": 1
+    },
+    "hint": "Markdown 中的图片显示宽度上限（32–2048 像素），与高度一起等比适配，减少消息占用；不影响上传的高清原图。仅影响官方 Bot 的抽卡图片。",
+    "invisible": true,
+    "config_key": "qq_official_draw_image_width"
   },
   "qq_official_draw_image_height": {
     "description": "官方 Bot 抽卡图片显示高度",
     "type": "int",
     "default": 220,
-    "slider": {"min": 32, "max": 2048, "step": 1},
-    "hint": "Markdown 中的图片显示高度上限（32–2048 像素），与宽度一起等比适配，单抽和多抽均生效；不影响上传的高清原图。仅影响官方 Bot 的抽卡图片。"
+    "slider": {
+      "min": 32,
+      "max": 2048,
+      "step": 1
+    },
+    "hint": "Markdown 中的图片显示高度上限（32–2048 像素），与宽度一起等比适配，单抽和多抽均生效；不影响上传的高清原图。仅影响官方 Bot 的抽卡图片。",
+    "invisible": true,
+    "config_key": "qq_official_draw_image_height"
   },
   "qq_official_keyboard_id": {
     "description": "QQ 官方 Bot 按钮模板 ID",
     "type": "string",
     "default": "",
-    "hint": "留空使用自定义按钮（需相应权限）；填入已审批的按钮模板 ID 时优先使用模板。模板按钮内容由 QQ 开放平台管理。"
+    "hint": "留空使用自定义按钮（需相应权限）；填入已审批的按钮模板 ID 时优先使用模板。模板按钮内容由 QQ 开放平台管理。",
+    "invisible": true,
+    "config_key": "qq_official_keyboard_id"
   },
   "qq_official_markdown_template_id": {
     "description": "QQ 官方 Bot Markdown 模板 ID",
     "type": "string",
     "default": "",
-    "hint": "仅 template 模式需要。群和私聊使用 auto/raw 模式无需申请 Markdown 模板。"
+    "hint": "仅 template 模式需要。群和私聊使用 auto/raw 模式无需申请 Markdown 模板。",
+    "invisible": true,
+    "config_key": "qq_official_markdown_template_id"
   },
   "qq_official_markdown_title_key": {
     "description": "QQ Markdown 模板标题参数名",
     "type": "string",
-    "default": "title"
+    "default": "title",
+    "invisible": true,
+    "config_key": "qq_official_markdown_title_key"
   },
   "qq_official_markdown_body_key": {
     "description": "QQ Markdown 模板正文参数名",
     "type": "string",
     "default": "body",
-    "hint": "模板应包含标题与正文两个文本参数，正文承载提示和卡图。按开放平台模板实际参数名填写。"
+    "hint": "模板应包含标题与正文两个文本参数，正文承载提示和卡图。按开放平台模板实际参数名填写。",
+    "invisible": true,
+    "config_key": "qq_official_markdown_body_key"
   },
   "qq_official_command_prefix": {
     "description": "QQ 官方 Bot 按钮指令前缀",
     "type": "string",
     "default": "",
-    "hint": "留空自动读取当前 AstrBot 会话配置的唤醒前缀，通常是 /。若使用其它前缀可在此填写。"
+    "hint": "留空自动读取当前 AstrBot 会话配置的唤醒前缀，通常是 /。若使用其它前缀可在此填写。",
+    "invisible": true,
+    "config_key": "qq_official_command_prefix"
   },
   "wishmaker_style": {
     "description": "许愿星结果输出样式",
     "type": "string",
     "default": "image",
-    "options": ["image", "markdown"],
-    "hint": "image=图片卡片（默认）；markdown=markdown 文本，适用于天然渲染 markdown 的平台。"
+    "options": [
+      "image",
+      "markdown"
+    ],
+    "hint": "image=图片卡片（默认）；markdown=markdown 文本，适用于天然渲染 markdown 的平台。",
+    "invisible": true,
+    "config_key": "wishmaker_style"
   },
   "fallback_web_image": {
     "description": "本地立绘缺失时使用网络官方图",
     "type": "bool",
     "default": true,
-    "hint": "从 PokéAPI 官方图源下载立绘渲染卡片（仅默认形态）；无外网环境可关闭。"
+    "hint": "从 PokéAPI 官方图源下载立绘渲染卡片（仅默认形态）；无外网环境可关闭。",
+    "invisible": true,
+    "config_key": "fallback_web_image"
   },
   "pokeapi_enabled": {
     "description": "启用 PokéAPI 补充查询",
     "type": "bool",
     "default": true,
-    "hint": "关闭后不使用 PokéAPI（本地调试/离线环境建议关闭），仅保留本地图鉴与本地属性表。"
+    "hint": "关闭后不使用 PokéAPI（本地调试/离线环境建议关闭），仅保留本地图鉴与本地属性表。",
+    "invisible": true,
+    "config_key": "pokeapi_enabled"
   },
   "pokeapi_timeout": {
     "description": "PokéAPI 请求超时（秒）",
     "type": "int",
-    "default": 15
+    "default": 15,
+    "invisible": true,
+    "config_key": "pokeapi_timeout"
   },
   "champions_db_path": {
     "description": "冠军赛数据库路径",
     "type": "string",
     "default": "",
-    "hint": "champions.db 的路径。留空则使用 AstrBot 数据目录 data/plugin_data/astrbot_plugin_pokemon_partner/champions.db（与抓取脚本默认一致）。"
+    "hint": "champions.db 的路径。留空则使用 AstrBot 数据目录 data/plugin_data/astrbot_plugin_pokemon_partner/champions.db（与抓取脚本默认一致）。",
+    "invisible": true,
+    "config_key": "champions_db_path"
   },
   "champions_default_format": {
     "description": "冠军赛默认对战格式",
     "type": "string",
     "default": "single",
-    "options": ["single", "double"],
-    "hint": "single=单打（默认），double=双打。"
+    "options": [
+      "single",
+      "double"
+    ],
+    "hint": "single=单打（默认），double=双打。",
+    "invisible": true,
+    "config_key": "champions_default_format"
   },
   "champions_top_n": {
     "description": "冠军排名默认条数",
     "type": "int",
     "default": 10,
-    "slider": {"min": 1, "max": 50, "step": 1}
+    "slider": {
+      "min": 1,
+      "max": 50,
+      "step": 1
+    },
+    "invisible": true,
+    "config_key": "champions_top_n"
+  },
+  "__pokemon_partner_config_grouped_v1": {
+    "description": "配置迁移标记",
+    "type": "bool",
+    "default": false,
+    "invisible": true
   }
 }

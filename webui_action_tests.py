@@ -20,6 +20,7 @@ with contextlib.redirect_stdout(io.StringIO()):
 from gacha import GachaRules, Partner
 from gacha_store import GachaStore, today_key
 from webui import PokemonPartnerWebUI
+from plugin_config import PluginConfig
 
 
 class WebApiLifecycleTests(unittest.TestCase):
@@ -106,6 +107,30 @@ class SettingsActionTests(unittest.TestCase):
                 expected = 'imgbed' if value == 'unknown' else value
                 self.assertEqual(json.loads(self.config_path.read_text(encoding='utf-8'))[key], expected)
                 self.assertEqual(asyncio.run(self.ui.api_settings())['config'][key], expected)
+
+    def test_grouped_astrbot_config_keeps_flat_dashboard_keys_and_saves_nested_values(self):
+        class StoredConfig(dict):
+            def save_config(config):
+                self.config_path.write_text(json.dumps(config), encoding="utf-8")
+
+        raw = StoredConfig(gacha_enabled=True, daily_draw_limit=3, qq_official_mode="auto")
+        self.config = PluginConfig(raw)
+        self.config.save_config()
+        self.plugin.config = self.config
+        self.ui = PokemonPartnerWebUI(self.plugin)
+        with patch.object(
+            self.ui,
+            "_body",
+            AsyncMock(return_value={"config": {"daily_draw_limit": 9, "qq_official_mode": "off"}}),
+        ):
+            self.assertEqual(asyncio.run(self.ui.api_settings_save()), {"ok": True})
+        stored = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(stored["draw_settings"]["daily_draw_limit"], 9)
+        self.assertEqual(stored["official_qq_settings"]["qq_official_mode"], "off")
+        visible = asyncio.run(self.ui.api_settings())["config"]
+        self.assertEqual(visible["daily_draw_limit"], 9)
+        self.assertEqual(visible["qq_official_mode"], "off")
+        self.assertNotIn("draw_settings", visible)
 
     def test_official_draw_image_sizes_persist_and_read_back(self):
         sizes = {"qq_official_draw_image_width": 128, "qq_official_draw_image_height": 220}

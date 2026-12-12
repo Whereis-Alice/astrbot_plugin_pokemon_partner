@@ -163,7 +163,6 @@ class DailyCardSendTests(unittest.TestCase):
         expected = (
             "爱丽丝的巧克力蛋糕的今日宝可梦是 炎帝｜SSR·传说（NEW）\n"
             "今日剩余 2/3 次｜星尘0｜SSR 保底进度 0/30\n"
-            "重复宝可梦自动折算星尘；使用“兑换宝可梦 名称”可定向获得。\n"
         )
         self.assertEqual(results[0][0].text, expected)
 
@@ -178,7 +177,7 @@ class DailyCardSendTests(unittest.TestCase):
         self.assertIn("小智的今日宝可梦是：\n1. 梦幻｜SSR·传说（✦闪光、NEW）", text)
         self.assertIn("2. 炎帝｜SSR·传说（+120星尘）", text)
         self.assertEqual(text.count("今日剩余"), 1)
-        self.assertEqual(text.count("重复宝可梦自动折算星尘"), 1)
+        self.assertEqual(text.count("已自动折算成星尘；使用“兑换宝可梦 名称”可定向获得。"), 1)
         self.assertNotIn("新宝可梦已加入图鉴", text)
 
     def test_ten_draws_send_three_bounded_card_images_with_all_results_once(self):
@@ -226,7 +225,7 @@ class DailyCardSendTests(unittest.TestCase):
             results = self.send()
         self.assertEqual(results, [self.plugin._draw_text(self.outcome, "小智", 30)])
         self.assertIn("星尘10｜SSR 保底进度 1/30", results[0])
-        self.assertTrue(results[0].endswith("使用“兑换宝可梦 名称”可定向获得。"))
+        self.assertNotIn("已自动折算成星尘", results[0])
         render.assert_not_called()
 
     def test_missing_card_details_are_added_once_without_repeating_the_draw(self):

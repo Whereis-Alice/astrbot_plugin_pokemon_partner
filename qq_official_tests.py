@@ -216,6 +216,7 @@ class QQOfficialTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_draw_title_is_native_markdown_and_only_card_is_uploaded(self):
         event = Event()
+        event._pokemon_draw_id = '123456abcdef'
         original = card()
         text = '狐狸的今日宝可梦是 单卵细胞球｜C·普通（NEW）\n今日剩余 2/3 次｜星尘0'
         self.assertTrue(await qq.adapt_results(event, self.results(event, [original], text), keyboard_kind='draw'))
@@ -239,6 +240,7 @@ class QQOfficialTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_custom_draw_preview_box_is_used_by_native_send_without_resampling_upload(self):
         event = Event()
+        event._pokemon_draw_id = '123456abcdef'
         pages = [card('red', (2190, 3670)), card('gold', (2190, 1855))]
         text = '小智的今日宝可梦是：\n1. 炎帝｜SSR·传说（NEW）\n2. 皮卡丘｜C·普通（NEW）'
         config = {'qq_official_draw_image_width': 320,
@@ -272,6 +274,7 @@ class QQOfficialTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_ten_draw_three_native_pages_preserve_pixels_and_complete_result(self):
         event = Event()
+        event._pokemon_draw_id = '123456abcdef'
         pages = [card('red', (2190, 3670)), card('blue', (2190, 3670)),
                  card('gold', (2190, 1855))]
         text = '小智的今日宝可梦是：\n'+'\n'.join(
@@ -617,6 +620,31 @@ class QQOfficialTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PresentationTests(unittest.TestCase):
+    def test_draw_keyboard_fits_two_rows_and_detail_submits_command_for_requester(self):
+        event = Event()
+        event._pokemon_draw_id = '123456abcdef'
+        keyboard = qq.build_keyboard(event, 'draw', prefix='/')
+        rows = keyboard['content']['rows']
+        self.assertEqual([len(row['buttons']) for row in rows], [3, 3])
+        self.assertEqual([[button['render_data']['label'] for button in row['buttons']] for row in rows], [
+            ['再抽一次', '详细资料', '我的宝可梦'], ['收集资料', '星尘兑换', '我的编号'],
+        ])
+        detail = rows[0]['buttons'][1]['action']
+        self.assertEqual(detail['data'], '/抽卡详情 123456abcdef')
+        self.assertEqual(detail['permission'], {'type': 0, 'specify_user_ids': ['sender-openid']})
+        self.assertTrue(detail['enter'])
+        self.assertEqual(detail['unsupport_tips'], '请手动发送：/抽卡详情 123456abcdef')
+
+    def test_failed_draw_or_invalid_id_never_sends_a_stale_detail_button(self):
+        for draw_id in ('', None, 'ABCDEF012345', '123456abcdef 2', '123', 123456789012):
+            with self.subTest(draw_id=draw_id):
+                event = Event()
+                event._pokemon_draw_id = draw_id
+                rows = qq.build_keyboard(event, 'draw')['content']['rows']
+                self.assertLessEqual(len(rows), 2)
+                labels = [button['render_data']['label'] for row in rows for button in row['buttons']]
+                self.assertNotIn('详细资料', labels)
+
     def test_keyboard_limits_ownership_and_argument_actions(self):
         for kind in qq.TITLES:
             with self.subTest(kind=kind):
