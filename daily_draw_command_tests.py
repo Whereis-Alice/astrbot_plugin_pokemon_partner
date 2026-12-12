@@ -53,7 +53,9 @@ class DailyDrawCommandTests(unittest.TestCase):
         self.plugin = object.__new__(main.PokemonPartnerPlugin)
         self.plugin.config = {}
         self.plugin.context = SimpleNamespace(get_config=lambda umo: self.cfg)
-        self.draw = Mock(return_value=object())
+        self.draw = Mock(return_value=SimpleNamespace(items=[
+            SimpleNamespace(dex=25, row={"form_name": ""}, shiny=False),
+        ]))
         self.plugin.partner_service = SimpleNamespace(
             store=SimpleNamespace(draw=self.draw)
         )
@@ -129,6 +131,7 @@ class DailyDrawCommandTests(unittest.TestCase):
         self.assertFalse(event.is_at_or_wake_command)
         self.assertTrue(event.is_wake)
         self.assertEqual(len(results), 1)
+        self.assertEqual(event._pokemon_detail_query, "25")
         self.draw.assert_called_once_with("group:room", "trainer", "小智")
 
     def test_private_and_empty_prefix_both_handlers_draw_only_once_in_any_order(self):

@@ -109,7 +109,7 @@ class LlmPartnerToolsTests(unittest.TestCase):
                 event = Event(platform, group=f"group-{platform}")
                 first = self.run_tool("tool_partner_draw", event)
                 self.assertIn("的今日宝可梦是", first)
-                self.assertRegex(first, r"详细资料：抽卡详情 [0-9a-f]{12}")
+                self.assertNotIn("抽卡详情", first)
                 result = self.run_tool("tool_partner_draw", event)
                 self.assertIn("已经执行过", result)
                 scope, user, _ = self.plugin._scope(event)

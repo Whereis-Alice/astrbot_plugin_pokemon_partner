@@ -562,6 +562,18 @@ class CardRenderer:
                 meas, "进化：" + (row.get("evolution") or "无"), small_font, W - PAD * 2
             )
         )
+        intro_sections = []
+        for label, key in (("概述", "description"), ("介绍", "profile")):
+            text = (row.get(key) or "").strip()
+            if text:
+                intro_sections.append((label, self._wrap(meas, text, small_font, W - PAD * 2)))
+        extra_sections = []
+        for label, key in (("原型", "prototype"), ("名称由来", "etymology"), ("补充资料", "detail")):
+            text = (row.get(key) or "").strip()
+            if key == "detail":
+                text = text.split("如果您在寻找此宝可梦在Pokémon GO里的资料", 1)[0].strip()
+            if text:
+                extra_sections.append((label, self._wrap(meas, text, small_font, W - PAD * 2)))
         # 世代图鉴：按"第X世代"分组渲染（参考图鉴类 App 版式），无世代结构时回退整段文本
         dex_gens = _parse_dex_entries(row.get("dex_entries") or "")
         dex_rows, dex_h = (
@@ -675,10 +687,12 @@ class CardRenderer:
             y += 46 + evo_h  # 进化链（图片节点，按排版后行数）
         elif evo_lines:
             y += 46 + len(evo_lines) * 38
+        y += sum(16 + 46 + len(lines) * 38 for _, lines in intro_sections)
         if dex_rows:
             y += 16 + dex_h  # 世代图鉴（按排版后实际高度）
         elif dex_lines:
             y += 16 + 46 + len(dex_lines) * 38
+        y += sum(16 + 46 + len(lines) * 38 for _, lines in extra_sections)
         H = y + PAD
 
         img = Image.new("RGBA", (W, H), BG)
@@ -832,6 +846,11 @@ class CardRenderer:
             draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
             y += 16
             block(evo_lines)
+        for title, lines in intro_sections:
+            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            y += 16
+            y = self._section_title(draw, PAD, y, title)
+            block(lines, title_skip=False)
         if dex_rows:
             draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
             y += 16
@@ -840,6 +859,11 @@ class CardRenderer:
             draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
             y += 16
             block(dex_lines)
+        for title, lines in extra_sections:
+            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            y += 16
+            y = self._section_title(draw, PAD, y, title)
+            block(lines, title_skip=False)
 
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="PNG", optimize=True, compress_level=6)

@@ -26,11 +26,8 @@
 """
 
 import asyncio
-import hashlib
 import io
 import re
-import time
-import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import ClassVar
@@ -39,6 +36,8 @@ import astrbot.api.message_components as Comp
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, register
+from astrbot.core.star.filter.command import GreedyStr
+from PIL import Image
 
 try:
     from .battle_report import build_battle_pokemon, build_battle_report, format_battle_report, format_battle_report_data, parse_battle_options, parse_battle_max_turns, split_battle_text
@@ -214,13 +213,12 @@ def nature_table_text() -> str:
     PLUGIN_ID,
     "Whereis-Alice",
     "宝可梦图鉴：抽卡收藏 + 中文图鉴查询 + 对战分析 + 冠军赛数据",
-    "v1.3.31",
+    "v1.3.32",
 )
 class PokemonPartnerPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None):
         super().__init__(context)
         self.config = PluginConfig(config if config is not None else {})
-        self._draw_details_lock = asyncio.Lock()
         images_dir = self.config.get("images_dir") or ""
         self.db = PokedexDB(Path(__file__).resolve().parent / "data")
         self.renderer = CardRenderer(images_dir or None)
@@ -468,9 +466,6 @@ class PokemonPartnerPlugin(Star):
             text = self._draw_text(outcome, nickname, service.store.rules.ssr_pity_after, details=details)
             if notice:
                 text = f"{notice}\n{text}"
-        draw_id = getattr(event, "_pokemon_draw_id", "")
-        if draw_id and not is_qq_official(event):
-            text += f"\n详细资料：抽卡详情 {draw_id}；十连后可加序号。"
         parts = split_battle_text(text, 1799)
         for part in parts[:-1]:
             yield event.plain_result(part)
@@ -549,98 +544,108 @@ class PokemonPartnerPlugin(Star):
             yield event.plain_result("抽取失败，请稍后再试。")
             return
         try:
-            await self._remember_draw_details(event, outcome, scope, user_id)
-        except Exception as exc:
-            logger.warning(f"[{PLUGIN_ID}] 抽卡详情暂不可用: {type(exc).__name__}")
+            event._pokemon_detail_query = self._draw_detail_query(outcome)
+        except (AttributeError, TypeError, ValueError) as exc:
+            logger.warning(f"[{PLUGIN_ID}] 无法生成宝可梦详情按钮: {exc}")
         async for result in self._send_draw_card(event, outcome, nickname or "训练家"):
             yield result
 
-    async def _remember_draw_details(self, event, outcome, scope: str, user_id: str) -> str:
-        draw_id = uuid.uuid4().hex[:12]
-        owner_key = hashlib.sha256(f"{scope}\0{user_id}".encode()).hexdigest()[:24]
-        storage_key = f"draw_details:{owner_key}"
-        lock = getattr(self, "_draw_details_lock", None)
-        if lock is None:
-            lock = self._draw_details_lock = asyncio.Lock()
-        async with lock:
-            stored = await self.get_kv_data(storage_key, {})
-            sessions = dict(stored) if isinstance(stored, dict) else {}
-            now = time.time()
-            valid_sessions = {}
-            for token, value in sessions.items():
-                try:
-                    recent = now - float(value.get("created_at", 0)) < 1800
-                except (AttributeError, TypeError, ValueError):
-                    recent = False
-                if isinstance(token, str) and isinstance(value, dict) and recent:
-                    valid_sessions[token] = value
-            sessions = valid_sessions
-            sessions[draw_id] = {
-                "created_at": now,
-                "items": [{"key": item.key, "shiny": item.shiny} for item in outcome.items],
-            }
-            if len(sessions) > 12:
-                sessions = dict(list(sessions.items())[-12:])
-            await self.put_kv_data(storage_key, sessions)
-        event._pokemon_draw_id = draw_id
-        return draw_id
+    @staticmethod
+    def _draw_detail_query(outcome) -> str:
+        queries = []
+        for item in outcome.items:
+            form = str(item.row.get("form_name") or "").strip()
+            identifier = f"{item.dex}:{form}" if form else str(item.dex)
+            queries.append(f"闪光{identifier}" if item.shiny else identifier)
+        return ",".join(queries)
 
-    @filter.command("抽卡详情", alias={"宝可梦详情"})
-    @official_response
-    async def cmd_pokemon_from_draw(self, event: AstrMessageEvent, draw_id: str = "", selection: str = ""):
-        """查看刚才抽到的宝可梦详细卡片。十连需要再指定序号。"""
+    @filter.command("宝可梦详情")
+    async def cmd_pokemon_detail(self, event: AstrMessageEvent, keyword: GreedyStr):
+        """按名称或图鉴编号查看宝可梦图鉴图片。"""
+        queries = [query.strip() for query in (keyword or "").replace("，", ",").split(",") if query.strip()]
+        if not queries:
+            yield event.plain_result("用法：宝可梦详情 <名称或图鉴编号>")
+            return
+        selected_rows = []
+        for query in queries[:10]:
+            shiny = query.startswith("闪光")
+            identifier = query[2:] if shiny else query
+            dex, separator, form = identifier.partition(":")
+            rows = self.db.query("pokemon", dex if separator and dex.isdigit() else identifier)
+            if separator and dex.isdigit():
+                rows = [row for row in rows if row.get("form_name") == form]
+            if not rows:
+                yield event.plain_result(f"没有查到「{query}」的相关信息")
+                return
+            row = dict(self.db.pick_best(rows, dex if separator else identifier))
+            if shiny:
+                row["_artwork_shiny"] = True
+            selected_rows.append(row)
+        images = []
+        for row in selected_rows:
+            if row.get("_artwork_shiny"):
+                await self._ensure_artwork([row])
+            image = await self._artwork_bytes(row)
+            png = await self.renderer.render_pokemon(
+                row, self.db, image, champion=self._champ_card_info(row),
+            )
+            if png:
+                images.append(png)
+            else:
+                logger.warning("宝可梦详情卡片渲染失败: %s", row.get("id"))
+                yield event.plain_result("宝可梦详情图片生成失败，请稍后重试。")
+                return
+        if len(images) == 1:
+            yield event.chain_result([Comp.Image.fromBytes(images[0])])
+        elif images:
+            combined = await asyncio.to_thread(self._combine_detail_images, images)
+            yield event.chain_result([Comp.Image.fromBytes(combined)])
+
+    @staticmethod
+    def _combine_detail_images(images: list[bytes]) -> bytes:
+        """Arrange detail cards in two columns while keeping text readable."""
+        max_width = 720
+        gap = 24
+        pictures = []
         try:
-            service = self._partner_or_error()
-            scope, user_id, _nickname = self._scope(event)
-        except GachaError as exc:
-            yield event.plain_result(str(exc))
-            return
-        if not re.fullmatch(r"[0-9a-f]{12}", draw_id or ""):
-            yield event.plain_result("请点击抽卡结果里的「详细资料」按钮打开对应宝可梦详情。")
-            return
-        owner_key = hashlib.sha256(f"{scope}\0{user_id}".encode()).hexdigest()[:24]
-        storage_key = f"draw_details:{owner_key}"
-        try:
-            stored = await self.get_kv_data(storage_key, {})
-        except Exception as exc:
-            logger.warning(f"[{PLUGIN_ID}] 读取抽卡详情失败: {type(exc).__name__}")
-            stored = {}
-        session = stored.get(draw_id) if isinstance(stored, dict) else None
-        try:
-            valid_session = isinstance(session, dict) and time.time() - float(session.get("created_at", 0)) < 1800
-        except (TypeError, ValueError):
-            valid_session = False
-        if not valid_session:
-            yield event.plain_result("这次抽卡详情已过期，请从最新抽卡结果重新打开。")
-            return
-        items = session.get("items")
-        if not isinstance(items, list) or not items:
-            yield event.plain_result("没有可查看的抽卡详情。")
-            return
-        if not selection and len(items) > 1:
-            lines = [f"本次抽到的宝可梦，请发送「抽卡详情 {draw_id} 序号」查看详细资料："]
-            lines.extend(f"{index}. {service.store.by_key[item['key']].name}" for index, item in enumerate(items, 1)
-                         if isinstance(item, dict) and item.get("key") in service.store.by_key)
-            yield event.plain_result("\n".join(lines))
-            return
-        try:
-            index = int(selection or "1") - 1
-        except ValueError:
-            index = -1
-        if not 0 <= index < len(items):
-            yield event.plain_result(f"序号范围是 1–{len(items)}。发送「抽卡详情 {draw_id} 序号」查看。")
-            return
-        entry = items[index]
-        partner = service.store.by_key.get(entry.get("key")) if isinstance(entry, dict) else None
-        if partner is None:
-            yield event.plain_result("当前卡池没有这只宝可梦的数据，请发送图鉴编号查询。")
-            return
-        row = dict(partner.row)
-        if entry.get("shiny") is True:
-            row["_artwork_shiny"] = True
-            await self._ensure_artwork([row])
-        async for result in self._send_pokemon(event, row, card=True):
-            yield result
+            for raw in images:
+                with Image.open(io.BytesIO(raw)) as source:
+                    picture = source.convert("RGB")
+                if picture.width > max_width:
+                    height = max(1, round(picture.height * max_width / picture.width))
+                    picture = picture.resize((max_width, height), Image.Resampling.LANCZOS)
+                pictures.append(picture)
+            columns = min(2, len(pictures))
+            rows = (len(pictures) + columns - 1) // columns
+            column_widths = [max(pictures[index].width for index in range(column, len(pictures), columns))
+                             for column in range(columns)]
+            row_heights = [max(pictures[index].height for index in range(row * columns,
+                                                                         min((row + 1) * columns, len(pictures))))
+                           for row in range(rows)]
+            canvas = Image.new(
+                "RGB",
+                (sum(column_widths) + gap * (columns - 1),
+                 sum(row_heights) + gap * (rows - 1)),
+                "white",
+            )
+            y = 0
+            for row in range(rows):
+                x = 0
+                for column in range(columns):
+                    index = row * columns + column
+                    if index >= len(pictures):
+                        break
+                    picture = pictures[index]
+                    canvas.paste(picture, (x, y))
+                    x += column_widths[column] + gap
+                y += row_heights[row] + gap
+            output = io.BytesIO()
+            canvas.save(output, format="PNG", optimize=True, compress_level=6)
+            canvas.close()
+            return output.getvalue()
+        finally:
+            for picture in pictures:
+                picture.close()
 
     @filter.custom_filter(DailyDrawTrigger)
     @filter.regex(r"\A今日宝可梦\Z")
@@ -1086,14 +1091,7 @@ class PokemonPartnerPlugin(Star):
         except Exception as exc:
             logger.error(f"[{PLUGIN_ID}] LLM 今日宝可梦抽取失败: {exc}")
             return f"抽取失败：{exc}"
-        result = self._draw_text(outcome, nickname or "训练家")
-        try:
-            draw_id = await self._remember_draw_details(event, outcome, scope, user_id)
-        except Exception as exc:
-            logger.warning(f"[{PLUGIN_ID}] LLM 抽卡详情暂不可用: {type(exc).__name__}")
-        else:
-            result += f"\n详细资料：抽卡详情 {draw_id}；十连后可加序号。"
-        return result
+        return self._draw_text(outcome, nickname or "训练家")
 
     @filter.llm_tool(name="pokemon_partner_profile")
     async def tool_partner_profile(self, event: AstrMessageEvent):

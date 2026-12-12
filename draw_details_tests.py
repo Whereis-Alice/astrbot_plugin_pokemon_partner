@@ -1,6 +1,7 @@
-"""Draw detail links remain tied to the owner, platform scope, and exact form."""
+"""Pokédex detail requests return images and preserve drawn variants."""
 
 import asyncio
+import io
 import os
 import tempfile
 import unittest
@@ -8,27 +9,32 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from PIL import Image as PillowImage
+
 _runtime = tempfile.TemporaryDirectory(prefix="pokemon-draw-details-sdk-")
 os.environ.setdefault("ASTRBOT_ROOT", _runtime.name)
 
 import main
 from astrbot.api.event import AstrMessageEvent
-from astrbot.api.message_components import Plain
+from astrbot.api.message_components import Image, Plain
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.platform.platform_metadata import PlatformMetadata
-from gacha import DrawOutcome, DrawItem, GachaRules
+from astrbot.core.star.filter.command import CommandFilter
+from astrbot.core.star.star_handler import star_handlers_registry
+from gacha import DrawItem, DrawOutcome, GachaRules
 from partner_service import PartnerService
 from pokedex_db import PokedexDB
 
 
 class Event(AstrMessageEvent):
-    def __init__(self, text="抽卡详情", platform="aiocqhttp", group="group-a", user="user-a"):
-        raw = {"group_openid": group, "author": {"user_openid": user}} if platform == "qq_official" else {}
+    def __init__(self, platform="aiocqhttp"):
+        raw = {"group_openid": "group", "author": {"user_openid": "user"}} if platform == "qq_official" else {}
         message = SimpleNamespace(
-            type=MessageType.GROUP_MESSAGE, message=[Plain(text)], sender=SimpleNamespace(user_id=user, nickname="小智"),
-            self_id="bot", group_id=group, raw_message=raw, message_id="message",
+            type=MessageType.GROUP_MESSAGE, message=[Plain("宝可梦详情 25")],
+            sender=SimpleNamespace(user_id="user", nickname="小智"),
+            self_id="bot", group_id="group", raw_message=raw, message_id="message",
         )
-        super().__init__(text, message, PlatformMetadata(platform, "test", "test"), group)
+        super().__init__("宝可梦详情 25", message, PlatformMetadata(platform, "test", "test"), "group")
 
 
 class DrawDetailsTests(unittest.TestCase):
@@ -36,24 +42,17 @@ class DrawDetailsTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="pokemon-draw-details-")
         self.addCleanup(self.temp.cleanup)
         self.plugin = object.__new__(main.PokemonPartnerPlugin)
-        self.plugin.config = {"enable_image_card": True}
-        self.plugin.context = SimpleNamespace(get_config=lambda _umo: {"wake_prefix": ["/"]})
-        rules = GachaRules.from_config({"include_alternate_forms": True})
-        self.plugin.partner_service = PartnerService.create(PokedexDB(), Path(self.temp.name), rules)
-        self.data = {}
-
-        async def get(key, default=None):
-            return self.data.get(key, default)
-
-        async def put(key, value):
-            self.data[key] = value
-
-        self.plugin.get_kv_data = get
-        self.plugin.put_kv_data = put
-        self.plugin._draw_details_lock = asyncio.Lock()
-
-    def await_result(self, awaitable):
-        return asyncio.run(awaitable)
+        self.plugin.db = PokedexDB()
+        self.plugin.config = {"enable_image_card": False}
+        self.plugin.champions = SimpleNamespace(exists=False)
+        self.plugin.partner_service = PartnerService.create(
+            self.plugin.db, Path(self.temp.name), GachaRules.from_config({"include_alternate_forms": True}),
+        )
+        self.plugin._artwork_bytes = AsyncMock(return_value=None)
+        self.plugin._ensure_artwork = AsyncMock()
+        output = io.BytesIO()
+        PillowImage.new("RGB", (12, 20), "white").save(output, format="PNG")
+        self.plugin.renderer = SimpleNamespace(render_pokemon=AsyncMock(return_value=output.getvalue()))
 
     def outcome(self, *keys, shiny=()):
         partners = self.plugin.partner_service.store.by_key
@@ -64,91 +63,90 @@ class DrawDetailsTests(unittest.TestCase):
         ) for index, key in enumerate(keys))
         return DrawOutcome(items, len(items), 1, 3, 2, 0, 0, 0, False)
 
-    def invoke(self, event, draw_id, selection=""):
+    def invoke(self, event, keyword):
         async def collect():
-            return [result async for result in self.plugin.cmd_pokemon_from_draw(event, draw_id, selection)]
-        return self.await_result(collect())
+            return [result async for result in self.plugin.cmd_pokemon_detail(event, keyword)]
+        return asyncio.run(collect())
 
-    def test_single_form_detail_renders_the_exact_recent_draw_for_official_and_other_bots(self):
+    def test_single_detail_sends_only_image_on_each_platform(self):
         for platform in ("qq_official", "aiocqhttp", "snowluma"):
             with self.subTest(platform=platform):
-                event = Event(platform=platform)
-                outcome = self.outcome("487:起源形态")
-                draw_id = self.await_result(self.plugin._remember_draw_details(event, outcome, *self.plugin._scope(event)[:2]))
-                sent = []
+                results = self.invoke(Event(platform), "25")
+                self.assertEqual(len(results), 1)
+                self.assertEqual(len(results[0].chain), 1)
+                self.assertIsInstance(results[0].chain[0], Image)
+                self.assertEqual(self.plugin.renderer.render_pokemon.await_args.args[0]["id"], "25")
 
-                async def send(_event, row, card):
-                    sent.append((row, card))
-                    yield _event.plain_result(row["form_name"])
+    def test_multi_detail_preserves_form_and_shiny_and_sends_one_image(self):
+        outcome = self.outcome("25", "487:起源形态", shiny={1})
+        query = self.plugin._draw_detail_query(outcome)
+        self.assertEqual(query, "25,闪光487:起源形态")
+        results = self.invoke(Event("qq_official"), query)
+        rows = [call.args[0] for call in self.plugin.renderer.render_pokemon.await_args_list]
+        self.assertEqual(rows[0]["id"], "25")
+        self.assertEqual(rows[1]["id"], "487")
+        self.assertEqual(rows[1]["form_name"], "起源形态")
+        self.assertTrue(rows[1]["_artwork_shiny"])
+        self.plugin._ensure_artwork.assert_awaited_once_with([rows[1]])
+        self.assertEqual(len(results), 1)
+        self.assertEqual(len(results[0].chain), 1)
+        self.assertIsInstance(results[0].chain[0], Image)
 
-                self.plugin._send_pokemon = send
-                results = self.invoke(Event(platform=platform), draw_id)
-                self.assertEqual(sent[0][0]["form_name"], "起源形态")
-                self.assertTrue(sent[0][1])
-                self.assertEqual(results[0].chain[0].text, "起源形态")
+    def test_name_and_number_do_not_depend_on_draw_history(self):
+        for query in ("皮卡丘", "25"):
+            with self.subTest(query=query):
+                self.assertIsInstance(self.invoke(Event(), query)[0].chain[0], Image)
 
-    def test_multi_draw_selects_the_requested_result_and_preserves_shiny(self):
-        event = Event("抽卡详情")
-        partners = self.plugin.partner_service.store.by_key
-        origin_key = next(key for key, partner in partners.items()
-                          if partner.dex == 487 and partner.row.get("form_name"))
-        outcome = self.outcome("25", origin_key, shiny={1})
-        draw_id = self.await_result(self.plugin._remember_draw_details(event, outcome, *self.plugin._scope(event)[:2]))
-        prefetch = AsyncMock()
-        self.plugin._ensure_artwork = prefetch
-        sent = []
+    def test_command_filter_receives_the_full_multi_draw_query(self):
+        event = Event()
+        event.message_str = "宝可梦详情 25, Mr. Mime"
+        event.is_at_or_wake_command = True
+        metadata = star_handlers_registry.get_handler_by_full_name("main_cmd_pokemon_detail")
+        command = next(item for item in metadata.event_filters if isinstance(item, CommandFilter))
+        self.assertTrue(command.filter(event, {}))
+        self.assertEqual(event.get_extra("parsed_params")["keyword"], "25, Mr. Mime")
 
-        async def send(_event, row, card):
-            sent.append(row)
-            yield _event.plain_result(row.get("name_zh", ""))
+    def test_multi_card_composite_uses_two_columns_and_smaller_payload(self):
+        first = io.BytesIO()
+        second = io.BytesIO()
+        PillowImage.new("RGB", (1080, 5188), "white").save(first, format="PNG")
+        PillowImage.new("RGB", (1080, 5188), "black").save(second, format="PNG")
+        combined = main.PokemonPartnerPlugin._combine_detail_images([first.getvalue(), second.getvalue()])
+        with PillowImage.open(io.BytesIO(combined)) as image:
+            self.assertEqual(image.size, (1464, 3459))
+        self.assertLess(len(combined), len(first.getvalue()) + len(second.getvalue()))
 
-        self.plugin._send_pokemon = send
-        menu = self.invoke(Event(), draw_id)
-        self.assertIn("1.", menu[0].chain[0].text)
-        self.assertIn("2.", menu[0].chain[0].text)
-        result = self.invoke(Event(), draw_id, "2")
-        self.assertEqual(sent[0]["id"], "487")
-        self.assertTrue(sent[0]["form_name"])
-        self.assertTrue(sent[0]["_artwork_shiny"])
-        prefetch.assert_awaited_once_with([sent[0]])
-        self.assertEqual(len(result), 1)
+    def test_ten_real_duplicate_cards_form_a_compact_single_image(self):
+        db = PokedexDB()
+        row = dict(db.pokemon("122"))
+        renderer = main.CardRenderer()
+        card = renderer.render_pokemon_sync(row, db)
+        self.assertIsNotNone(card)
 
-    def test_draw_details_are_scoped_to_the_original_group_and_user(self):
-        owner = Event(user="user-a", group="group-a")
-        draw_id = self.await_result(self.plugin._remember_draw_details(
-            owner, self.outcome("25"), *self.plugin._scope(owner)[:2],
-        ))
-        requested = []
+        combined = main.PokemonPartnerPlugin._combine_detail_images([card] * 10)
+        with PillowImage.open(io.BytesIO(card)) as single, PillowImage.open(io.BytesIO(combined)) as image:
+            self.assertEqual(image.width, 1464)
+            self.assertLess(image.height, 20000)
+            self.assertLess(image.height, single.height * 4)
+        self.assertLess(len(combined), len(card) * 6)
 
-        async def send(_event, row, card):
-            requested.append(row)
-            yield _event.plain_result(row["name_zh"])
-
-        self.plugin._send_pokemon = send
-        for event in (Event(user="user-b", group="group-a"), Event(user="user-a", group="group-b")):
-            result = self.invoke(event, draw_id)
-            self.assertIn("已过期", result[0].chain[0].text)
-        self.assertEqual(requested, [])
-
-    def test_unknown_or_expired_draw_id_never_shows_a_different_pokemon(self):
-        result = self.invoke(Event(), "000000000000")
-        self.assertIn("已过期", result[0].chain[0].text)
-        invalid = self.invoke(Event(), "not-a-token")
-        self.assertIn("详细资料", invalid[0].chain[0].text)
+    def test_invalid_item_prevents_partial_image_output(self):
+        results = self.invoke(Event(), "25,999999")
+        self.assertEqual(len(results), 1)
+        self.assertIsInstance(results[0].chain[0], Plain)
+        self.plugin.renderer.render_pokemon.assert_not_awaited()
 
     def test_duplicate_conversion_copy_only_appears_for_duplicate_draws(self):
         fresh = self.plugin._draw_text(self.outcome("25"), "小智")
         self.assertNotIn("已自动折算成星尘", fresh)
-        duplicate = self.outcome("25")
-        item = duplicate.items[0]
+        item = self.outcome("25").items[0]
         repeated_item = DrawItem(
             key=item.key, dex=item.dex, dex_raw=item.dex_raw, name=item.name, types=item.types,
             bst=item.bst, rarity=item.rarity, shiny=item.shiny, is_new=False, dust=2,
             owned_count=1, row=item.row,
         )
-        repeated_outcome = DrawOutcome((repeated_item,), 1, 1, 3, 2, 2, 0, 0, False)
-        repeated = self.plugin._draw_text(repeated_outcome, "小智")
-        self.assertIn("已自动折算成星尘；使用“兑换宝可梦 名称”可定向获得。", repeated)
+        outcome = DrawOutcome((repeated_item,), 1, 1, 3, 2, 2, 0, 0, False)
+        self.assertIn("已自动折算成星尘；使用“兑换宝可梦 名称”可定向获得。", self.plugin._draw_text(outcome, "小智"))
 
 
 if __name__ == "__main__":

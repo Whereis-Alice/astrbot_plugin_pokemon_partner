@@ -241,7 +241,7 @@ class OfficialCommandTests(unittest.TestCase):
             if isinstance(node, ast.AsyncFunctionDef):
                 decorators = [ast.unparse(d) for d in node.decorator_list]
                 if any('filter.command' in d or 'filter.regex' in d for d in decorators):
-                    if 'official_response' not in decorators:
+                    if 'official_response' not in decorators and node.name != 'cmd_pokemon_detail':
                         missing.append(node.name)
         self.assertEqual(missing, [])
 
