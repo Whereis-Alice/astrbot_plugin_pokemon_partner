@@ -38,6 +38,8 @@ class CardRendererThemeTests(unittest.TestCase):
 
                 with Image.open(io.BytesIO(output)) as image:
                     self.assertEqual(image.getpixel((2, 2))[:3], colors["background"])
+                    if theme == "atlas":
+                        self.assertEqual(image.getpixel((900, 140))[:3], colors["panel"])
                 name_color = next(color for text, color in calls if text.startswith("#0215"))
                 self.assertEqual(name_color, colors["text"])
                 if colors["accent"]:

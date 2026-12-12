@@ -8,7 +8,6 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-
 GROUP_MARKER = "__pokemon_partner_config_grouped_v1"
 
 
@@ -52,22 +51,27 @@ class PluginConfig(MutableMapping[str, Any]):
         self._migrate_legacy_keys()
 
     def _migrate_legacy_keys(self) -> None:
-        if self.raw.get(GROUP_MARKER, False):
-            return
+        already_grouped = bool(self.raw.get(GROUP_MARKER, False))
+        if not already_grouped:
+            for key, group in self.groups.items():
+                group_values = self.raw.get(group)
+                if not isinstance(group_values, MutableMapping):
+                    group_values = {}
+                    self.raw[group] = group_values
+                legacy = self.raw.get(key, self.defaults[key])
+                current = group_values.get(key, self.defaults[key])
+                if legacy != self.defaults[key] and current == self.defaults[key] or key not in group_values:
+                    group_values[key] = deepcopy(legacy)
+            self.raw[GROUP_MARKER] = True
+
+        aliases_changed = False
         for key, group in self.groups.items():
-            group_values = self.raw.get(group)
-            if not isinstance(group_values, MutableMapping):
-                group_values = {}
-                self.raw[group] = group_values
-            legacy = self.raw.get(key, self.defaults[key])
-            current = group_values.get(key, self.defaults[key])
-            if legacy != self.defaults[key] and current == self.defaults[key]:
-                group_values[key] = deepcopy(legacy)
-            elif key not in group_values:
-                group_values[key] = deepcopy(legacy)
-            self.raw[key] = deepcopy(self.defaults[key])
-        self.raw[GROUP_MARKER] = True
-        self.save_config()
+            grouped_value = self.raw[group].get(key, self.defaults[key])
+            if key not in self.raw or self.raw[key] != grouped_value:
+                self.raw[key] = deepcopy(grouped_value)
+                aliases_changed = True
+        if aliases_changed or not already_grouped:
+            self.save_config()
 
     def __getitem__(self, key: str) -> Any:
         if key not in self.groups:
@@ -78,7 +82,7 @@ class PluginConfig(MutableMapping[str, Any]):
         if key not in self.groups:
             raise KeyError(key)
         self.raw[self.groups[key]][key] = deepcopy(value)
-        self.raw[key] = deepcopy(self.defaults[key])
+        self.raw[key] = deepcopy(value)
 
     def __delitem__(self, key: str) -> None:
         if key not in self.groups:

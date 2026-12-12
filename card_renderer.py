@@ -70,15 +70,15 @@ CARD_THEMES = {
         "border": None,
     },
     "atlas": {
-        "background": (239, 245, 246),
-        "card": (255, 255, 255),
+        "background": (204, 230, 221),
+        "card": (244, 250, 247),
         "text": (33, 49, 58),
         "subtext": (84, 105, 113),
-        "line": (210, 224, 225),
-        "accent": (33, 125, 113),
-        "panel": (231, 241, 239),
-        "track": (224, 233, 236),
-        "border": (205, 222, 220),
+        "line": (190, 218, 207),
+        "accent": (24, 112, 96),
+        "panel": (221, 241, 233),
+        "track": (217, 230, 225),
+        "border": (176, 207, 194),
     },
     "night": {
         "background": (19, 26, 36),
@@ -753,6 +753,8 @@ class CardRenderer:
         draw.rounded_rectangle([16, 16, W - 16, H - 16], radius=28,
                                fill=colors["card"], outline=colors["border"], width=2)
         if colors["accent"]:
+            draw.rounded_rectangle([PAD, 42, W - PAD, 154], radius=22,
+                                   fill=colors["panel"])
             draw.rounded_rectangle([PAD, 25, PAD + 112, 32], radius=3,
                                    fill=colors["accent"])
             draw.rounded_rectangle([23, 52, 29, 158], radius=3,

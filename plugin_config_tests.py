@@ -47,6 +47,7 @@ class PluginConfigTests(unittest.TestCase):
         flat = PluginConfig(config, schema)
 
         self.assertEqual(flat.get("daily_draw_limit"), 3)
+        self.assertEqual(config["daily_draw_limit"], 3)
         self.assertEqual(dict(flat)["qq_official_mode"], "auto")
         values = dict(flat)
         values["daily_draw_limit"] = 9
@@ -54,7 +55,9 @@ class PluginConfigTests(unittest.TestCase):
         flat.replace_flat(values)
 
         self.assertEqual(config["draw_settings"]["daily_draw_limit"], 9)
+        self.assertEqual(config["daily_draw_limit"], 9)
         self.assertEqual(config["official_qq_settings"]["qq_official_mode"], "off")
+        self.assertEqual(config["qq_official_mode"], "off")
 
     def test_native_plugin_schema_exposes_only_foldable_groups_and_hidden_legacy_aliases(self):
         schema = json.loads(Path(__file__).with_name("_conf_schema.json").read_text(encoding="utf-8"))
