@@ -773,6 +773,8 @@ class PokemonPartnerWebUI:
             api = getattr(self.plugin, "api", None)
             if api is not None:
                 api.timeout = int(merged.get("pokeapi_timeout", 15))
+            if renderer is not None:
+                renderer.theme = merged.get("pokemon_card_theme", "classic")
         except Exception:
             if callable(replace_flat):
                 replace_flat(before)

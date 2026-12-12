@@ -228,6 +228,10 @@ def test_main_imports():
         Plain=lambda *a, **kw: None,
     )
     _mod(
+        "astrbot.core.star.filter.command",
+        GreedyStr=type("GreedyStr", (str,), {}),
+    )
+    _mod(
         "astrbot.core.star.star_tools",
         StarTools=type(
             "StarTools",

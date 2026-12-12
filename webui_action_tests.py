@@ -147,6 +147,15 @@ class SettingsActionTests(unittest.TestCase):
                     self.assertEqual(loaded[key], value)
                 self.assertEqual(persisted["daily_draw_limit"], 3)
 
+    def test_renderer_theme_updates_when_settings_are_saved(self):
+        self.plugin.renderer = SimpleNamespace(images_dir=None, theme="classic")
+        with patch.object(
+            self.ui, "_body", AsyncMock(return_value={"config": {"pokemon_card_theme": "night"}})
+        ):
+            self.assertEqual(asyncio.run(self.ui.api_settings_save()), {"ok": True})
+        self.assertEqual(self.plugin.renderer.theme, "night")
+        self.assertEqual(asyncio.run(self.ui.api_settings())["config"]["pokemon_card_theme"], "night")
+
     def test_invalid_official_draw_image_sizes_leave_saved_settings_unchanged(self):
         before = self.config_path.read_bytes()
         original = dict(self.config)

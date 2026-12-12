@@ -43,7 +43,7 @@ class DrawDetailsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.plugin = object.__new__(main.PokemonPartnerPlugin)
         self.plugin.db = PokedexDB()
-        self.plugin.config = {"enable_image_card": False}
+        self.plugin.config = {"enable_image_card": False, "pokemon_card_theme": "atlas"}
         self.plugin.champions = SimpleNamespace(exists=False)
         self.plugin.partner_service = PartnerService.create(
             self.plugin.db, Path(self.temp.name), GachaRules.from_config({"include_alternate_forms": True}),
@@ -76,6 +76,7 @@ class DrawDetailsTests(unittest.TestCase):
                 self.assertEqual(len(results[0].chain), 1)
                 self.assertIsInstance(results[0].chain[0], Image)
                 self.assertEqual(self.plugin.renderer.render_pokemon.await_args.args[0]["id"], "25")
+                self.assertEqual(self.plugin.renderer.render_pokemon.await_args.kwargs["theme"], "atlas")
 
     def test_multi_detail_preserves_form_and_shiny_and_sends_one_image(self):
         outcome = self.outcome("25", "487:起源形态", shiny={1})
@@ -96,6 +97,18 @@ class DrawDetailsTests(unittest.TestCase):
         for query in ("皮卡丘", "25"):
             with self.subTest(query=query):
                 self.assertIsInstance(self.invoke(Event(), query)[0].chain[0], Image)
+
+    def test_regular_pokemon_card_uses_the_selected_theme(self):
+        async def collect():
+            return [result async for result in self.plugin._send_pokemon(
+                Event(), dict(self.plugin.db.pokemon("25")), card=True,
+            )]
+
+        self.plugin.config["enable_image_card"] = True
+        self.plugin._artwork_bytes = AsyncMock(return_value=None)
+        self.plugin.renderer.render_pokemon.return_value = b"image-bytes"
+        asyncio.run(collect())
+        self.assertEqual(self.plugin.renderer.render_pokemon.await_args.kwargs["theme"], "atlas")
 
     def test_command_filter_receives_the_full_multi_draw_query(self):
         event = Event()

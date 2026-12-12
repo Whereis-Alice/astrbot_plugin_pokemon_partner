@@ -213,7 +213,7 @@ def nature_table_text() -> str:
     PLUGIN_ID,
     "Whereis-Alice",
     "宝可梦图鉴：抽卡收藏 + 中文图鉴查询 + 对战分析 + 冠军赛数据",
-    "v1.3.32",
+    "v1.3.33",
 )
 class PokemonPartnerPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None):
@@ -221,7 +221,9 @@ class PokemonPartnerPlugin(Star):
         self.config = PluginConfig(config if config is not None else {})
         images_dir = self.config.get("images_dir") or ""
         self.db = PokedexDB(Path(__file__).resolve().parent / "data")
-        self.renderer = CardRenderer(images_dir or None)
+        self.renderer = CardRenderer(
+            images_dir or None, theme=self.config.get("pokemon_card_theme", "classic")
+        )
         self.api = PokeAPIClient(timeout=int(self.config.get("pokeapi_timeout", 15)))
         # 冠军赛季数据：只读 champions.db（由独立脚本 champions_fetch.py 抓取）
         self.champions = ChampionsDB(self.config.get("champions_db_path") or None)
@@ -588,6 +590,7 @@ class PokemonPartnerPlugin(Star):
             image = await self._artwork_bytes(row)
             png = await self.renderer.render_pokemon(
                 row, self.db, image, champion=self._champ_card_info(row),
+                theme=self.config.get("pokemon_card_theme", "classic"),
             )
             if png:
                 images.append(png)
@@ -1270,6 +1273,7 @@ class PokemonPartnerPlugin(Star):
                 self.db,
                 img_bytes,
                 champion=self._champ_card_info(row),
+                theme=self.config.get("pokemon_card_theme", "classic"),
             )
             if png:
                 comps = [Comp.Image.fromBytes(png)]

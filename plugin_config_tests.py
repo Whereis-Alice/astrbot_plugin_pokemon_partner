@@ -22,6 +22,7 @@ class PluginConfigTests(unittest.TestCase):
             "rarity_weights": {"C": 60, "R": 25, "SR": 10, "SSR": 5},
             "qq_official_mode": "off",
             "qq_official_draw_image_height": 350,
+            "pokemon_card_theme": "night",
         }
 
         flat = PluginConfig(config, schema)
@@ -31,6 +32,7 @@ class PluginConfigTests(unittest.TestCase):
         self.assertEqual(flat["rarity_weights"]["C"], 60)
         self.assertEqual(flat["qq_official_mode"], "off")
         self.assertEqual(flat["qq_official_draw_image_height"], 350)
+        self.assertEqual(flat["pokemon_card_theme"], "night")
         self.assertTrue(config[GROUP_MARKER])
         self.assertEqual(config["draw_settings"]["draws_per_command"], 8)
         self.assertEqual(config["rarity_settings"]["rarity_weights"]["SSR"], 5)

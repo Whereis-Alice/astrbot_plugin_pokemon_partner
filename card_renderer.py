@@ -57,6 +57,41 @@ CARD = (255, 255, 255)
 TEXT = (45, 45, 48)
 SUBTEXT = (120, 122, 128)
 LINE = (228, 230, 235)
+CARD_THEMES = {
+    "classic": {
+        "background": BG,
+        "card": CARD,
+        "text": TEXT,
+        "subtext": SUBTEXT,
+        "line": LINE,
+        "accent": None,
+        "panel": (238, 240, 244),
+        "track": (238, 240, 244),
+        "border": None,
+    },
+    "atlas": {
+        "background": (239, 245, 246),
+        "card": (255, 255, 255),
+        "text": (33, 49, 58),
+        "subtext": (84, 105, 113),
+        "line": (210, 224, 225),
+        "accent": (33, 125, 113),
+        "panel": (231, 241, 239),
+        "track": (224, 233, 236),
+        "border": (205, 222, 220),
+    },
+    "night": {
+        "background": (19, 26, 36),
+        "card": (30, 40, 53),
+        "text": (237, 242, 247),
+        "subtext": (171, 185, 198),
+        "line": (65, 82, 99),
+        "accent": (104, 210, 179),
+        "panel": (42, 56, 72),
+        "track": (53, 68, 84),
+        "border": (54, 73, 91),
+    },
+}
 
 # 进化链节点几何：立绘缩放边长 / 节点宽（名字在图下） / 箭头区宽（含进化条件）
 EVO_IMG, EVO_NODE_W, EVO_ARROW_W = 96, 124, 116
@@ -117,6 +152,11 @@ def _parse_dex_entries(text: str) -> list:
     return gens
 
 
+def _badge_text_color(fill: tuple[int, int, int]) -> tuple[int, int, int]:
+    luminance = sum(channel * weight for channel, weight in zip(fill, (0.299, 0.587, 0.114)))
+    return (39, 45, 49) if luminance > 130 else (255, 255, 255)
+
+
 def load_font(size: int) -> ImageFont.FreeTypeFont:
     for path in FONT_CANDIDATES:
         if Path(path).is_file():
@@ -129,10 +169,15 @@ def load_font(size: int) -> ImageFont.FreeTypeFont:
 
 
 class CardRenderer:
-    def __init__(self, images_dir=None):
+    def __init__(self, images_dir=None, theme="classic"):
         self.images_dir = Path(images_dir) if images_dir else None
+        self.theme = theme if theme in CARD_THEMES else "classic"
         self._fonts = {}
         self._evo_imgs = {}
+
+    def _theme_colors(self, theme=None):
+        selected = theme if theme in CARD_THEMES else self.theme
+        return CARD_THEMES.get(selected, CARD_THEMES["classic"])
 
     def _font(self, size):
         if size not in self._fonts:
@@ -162,11 +207,15 @@ class CardRenderer:
         tw = draw.textlength(text, font=font)
         w, h = tw + 28, 44
         draw.rounded_rectangle([x, y, x + w, y + h], radius=10, fill=fill)
-        draw.text((x + 14, y + 5), text, font=font, fill=(255, 255, 255))
+        draw.text((x + 14, y + 5), text, font=font, fill=_badge_text_color(fill))
         return x + w + 12
 
-    def _section_title(self, draw, x, y, text):
-        draw.text((x, y), text, font=self._font(30), fill=SUBTEXT)
+    def _section_title(self, draw, x, y, text, colors):
+        accent = colors["accent"]
+        if accent:
+            draw.rounded_rectangle([x, y + 5, x + 6, y + 32], radius=3, fill=accent)
+        draw.text((x + (14 if accent else 0), y), text, font=self._font(30),
+                  fill=accent or colors["subtext"])
         return y + 46
 
     # ---------- 进化链 ----------
@@ -292,10 +341,11 @@ class CardRenderer:
         total = sum(h for _, h in rows) + 16 * (len(rows) - 1) + 12  # 末行留底部空隙
         return rows, total
 
-    def _draw_evolution(self, base, draw, rows, y, x_label) -> int:
+    def _draw_evolution(self, base, draw, rows, y, x_label, colors) -> int:
         """绘制排版好的进化链，返回新的 y。base 是卡片底图（贴立绘用）。"""
         small, arrow_font, cond_font = self._font(27), self._font(30), self._font(18)
-        draw.text((x_label, y + (EVO_IMG - 27) // 2), "进化", font=small, fill=SUBTEXT)
+        draw.text((x_label, y + (EVO_IMG - 27) // 2), "进化", font=small,
+                  fill=colors["subtext"])
         for ri, (items, rh) in enumerate(rows):
             for kind, x, a, b in items:
                 if kind == "node":
@@ -313,7 +363,7 @@ class CardRenderer:
                         draw.rounded_rectangle(
                             [x + 8, y + 8, x + EVO_NODE_W - 8, y + EVO_IMG - 8],
                             radius=10,
-                            fill=(238, 240, 244),
+                            fill=colors["panel"],
                         )
                         q = self._font(40)
                         tw = draw.textlength("?", font=q)
@@ -321,7 +371,7 @@ class CardRenderer:
                             (x + (EVO_NODE_W - tw) / 2, y + (EVO_IMG - 40) // 2),
                             "?",
                             font=q,
-                            fill=SUBTEXT,
+                            fill=colors["subtext"],
                         )
                     for k, ln in enumerate(nl):
                         tw = draw.textlength(ln, font=small)
@@ -329,7 +379,7 @@ class CardRenderer:
                             (x + (EVO_NODE_W - tw) / 2, y + EVO_IMG + 6 + k * 32),
                             ln,
                             font=small,
-                            fill=TEXT,
+                            fill=colors["text"],
                         )
                 else:
                     cl = a
@@ -338,7 +388,7 @@ class CardRenderer:
                         (x + (EVO_ARROW_W - tw) / 2, y + (EVO_IMG - 30) / 2),
                         "→",
                         font=arrow_font,
-                        fill=SUBTEXT,
+                        fill=colors["subtext"],
                     )
                     for k, ln in enumerate(cl):
                         tw = draw.textlength(ln, font=cond_font)
@@ -349,7 +399,7 @@ class CardRenderer:
                             ),
                             ln,
                             font=cond_font,
-                            fill=SUBTEXT,
+                            fill=colors["subtext"],
                         )
             y += rh + (16 if ri < len(rows) - 1 else 0)
         return y + 12
@@ -393,7 +443,7 @@ class CardRenderer:
         )
         return rows, total
 
-    def _draw_dex(self, draw, rows, y, x0) -> int:
+    def _draw_dex(self, draw, rows, y, x0, colors) -> int:
         """绘制世代图鉴排版结果，返回新的 y。"""
         bfont, tfont = self._font(22), self._font(24)
         for ri, (label, color, lines, badge_w) in enumerate(rows):
@@ -405,10 +455,11 @@ class CardRenderer:
                 (x0 + (badge_w - tw) / 2, y + 6),
                 label,
                 font=bfont,
-                fill=(255, 255, 255),
+                fill=_badge_text_color(color),
             )
             for k, ln in enumerate(lines):
-                draw.text((x0 + badge_w + 12, y + k * 34), ln, font=tfont, fill=TEXT)
+                draw.text((x0 + badge_w + 12, y + k * 34), ln, font=tfont,
+                          fill=colors["text"])
             y += max(36, len(lines) * 34) + (10 if ri < len(rows) - 1 else 0)
         return y + 4
 
@@ -528,7 +579,9 @@ class CardRenderer:
         shiny_image: Image.Image | None = None,
         ability_immune: list[tuple[str, str]] | None = None,
         champion: dict | None = None,
+        theme: str | None = None,
     ) -> bytes:
+        colors = self._theme_colors(theme)
         W, PAD = 1080, 44
         name_font, mid_font, small_font, badge_font = (
             self._font(s) for s in (56, 32, 27, 26)
@@ -695,9 +748,15 @@ class CardRenderer:
         y += sum(16 + 46 + len(lines) * 38 for _, lines in extra_sections)
         H = y + PAD
 
-        img = Image.new("RGBA", (W, H), BG)
+        img = Image.new("RGBA", (W, H), colors["background"])
         draw = ImageDraw.Draw(img)
-        draw.rounded_rectangle([16, 16, W - 16, H - 16], radius=28, fill=CARD)
+        draw.rounded_rectangle([16, 16, W - 16, H - 16], radius=28,
+                               fill=colors["card"], outline=colors["border"], width=2)
+        if colors["accent"]:
+            draw.rounded_rectangle([PAD, 25, PAD + 112, 32], radius=3,
+                                   fill=colors["accent"])
+            draw.rounded_rectangle([23, 52, 29, 158], radius=3,
+                                   fill=colors["accent"])
 
         # 头部：名字在左，属性徽章右置（放不下时落到副标题行右侧）
         x = PAD
@@ -706,13 +765,13 @@ class CardRenderer:
         if row.get("form_name"):
             disp += f"（{row['form_name']}）"
         name_txt = f"#{row.get('id_raw', '')}  {disp}"
-        draw.text((x, PAD), name_txt, font=name_font, fill=TEXT)
+        draw.text((x, PAD), name_txt, font=name_font, fill=colors["text"])
         sub = ""
         if gen:
             sub = f"第{gen}世代 · {row.get('name_en', '')}"
             if row.get("name_ja"):
                 sub += f" · {row['name_ja']}"
-            draw.text((x + 6, PAD + 76), sub, font=small_font, fill=SUBTEXT)
+            draw.text((x + 6, PAD + 76), sub, font=small_font, fill=colors["subtext"])
         # 属性徽章：紧挨名字右侧（名字过长时落到副标题行右侧）
         bl = [t.strip() for t in types if t.strip()]
         if bl:
@@ -735,7 +794,7 @@ class CardRenderer:
         # 冠军赛名次条：标签 + 单/双打名次徽章 + 赛季与榜单规模
         if champion:
             cy = PAD + 116
-            draw.text((PAD, cy + 6), "冠军赛", font=small_font, fill=SUBTEXT)
+            draw.text((PAD, cy + 6), "冠军赛", font=small_font, fill=colors["subtext"])
             bx = PAD + 90
             for label, key, color in (
                 ("单打", "single", (79, 70, 229)),
@@ -747,7 +806,8 @@ class CardRenderer:
                 bx = self._badge(draw, (bx, cy), f"{label} #{rank}", color, badge_font)
             note = f"{champion.get('season', '')} · 共 {champion.get('total', '?')} 只"
             nw = draw.textlength(note, font=small_font)
-            draw.text((W - PAD - nw, cy + 6), note, font=small_font, fill=SUBTEXT)
+            draw.text((W - PAD - nw, cy + 6), note, font=small_font,
+                      fill=colors["subtext"])
         y += champ_h  # 名次条占位，双栏从其下开始
         cols_top = y
 
@@ -767,7 +827,7 @@ class CardRenderer:
                 (sx + (shine_img.width - tw) / 2, yl + shine_img.height + 2),
                 "闪光",
                 font=cap_font,
-                fill=SUBTEXT,
+                fill=colors["subtext"],
             )
             yl += shine_img.height + 26
 
@@ -775,19 +835,19 @@ class CardRenderer:
         yr = cols_top
         for lines in info_rows:
             for i, ln in enumerate(lines):
-                draw.text((X_R, yr + i * 34), ln, font=small_font, fill=TEXT)
+                draw.text((X_R, yr + i * 34), ln, font=small_font, fill=colors["text"])
             yr += 46 + 34 * (len(lines) - 1)
         yr += 12
         if len(stat_forms) > 1:
             summary = "种族值形态：" + " · ".join(f"{n} {t}" for n, t in stat_forms)
-            draw.text((X_R, yr), summary, font=small_font, fill=SUBTEXT)
+            draw.text((X_R, yr), summary, font=small_font, fill=colors["subtext"])
             yr += 40
         bar_x, bar_w = X_R + 124, RW - 280
         for label, val in stats:
-            draw.text((X_R, yr), label, font=small_font, fill=TEXT)
-            draw.text((X_R + 64, yr), str(val), font=small_font, fill=TEXT)
+            draw.text((X_R, yr), label, font=small_font, fill=colors["text"])
+            draw.text((X_R + 64, yr), str(val), font=small_font, fill=colors["text"])
             draw.rounded_rectangle(
-                [bar_x, yr + 4, bar_x + bar_w, yr + 30], radius=8, fill=(238, 240, 244)
+                [bar_x, yr + 4, bar_x + bar_w, yr + 30], radius=8, fill=colors["track"]
             )
             ratio = min(val / 180, 1.0)
             color = STAT_COLORS.get(label, (120, 120, 120))
@@ -799,10 +859,10 @@ class CardRenderer:
                 )
             yr += 52
         if total:  # 与属性行同构：标签+数值+条形，总和按 720（种族值上限）缩放
-            draw.text((X_R, yr), "总和", font=small_font, fill=TEXT)
-            draw.text((X_R + 64, yr), str(total), font=small_font, fill=TEXT)
+            draw.text((X_R, yr), "总和", font=small_font, fill=colors["text"])
+            draw.text((X_R + 64, yr), str(total), font=small_font, fill=colors["text"])
             draw.rounded_rectangle(
-                [bar_x, yr + 4, bar_x + bar_w, yr + 30], radius=8, fill=(238, 240, 244)
+                [bar_x, yr + 4, bar_x + bar_w, yr + 30], radius=8, fill=colors["track"]
             )
             ratio = min(total / 720, 1.0)
             if ratio > 0:
@@ -817,12 +877,12 @@ class CardRenderer:
         y = cols_top + max(left_h, right_h)
 
         # 弱点 / 抗性（全宽：标签在左，徽章自 PAD+90 起排、整卡宽度换行，底色为属性色）
-        draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+        draw.line([PAD, y, W - PAD, y], fill=colors["line"], width=2)
         y += 18
         for label, lines in matchup_rows:
             for i, line in enumerate(lines):
                 if i == 0:
-                    draw.text((PAD, y), label, font=small_font, fill=SUBTEXT)
+                    draw.text((PAD, y), label, font=small_font, fill=colors["subtext"])
                 bx = PAD + 90
                 for v, fill in line:
                     bx = self._badge(draw, (bx, y - 4), v, fill, badge_font)
@@ -833,36 +893,37 @@ class CardRenderer:
             nonlocal y
             for ln in lines:
                 draw.text(
-                    (PAD, y), ln, font=small_font, fill=SUBTEXT if title_skip else TEXT
+                    (PAD, y), ln, font=small_font,
+                    fill=colors["subtext"] if title_skip else colors["text"]
                 )
                 title_skip = False
                 y += 38
 
         if evo_rows:
-            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            draw.line([PAD, y, W - PAD, y], fill=colors["line"], width=2)
             y += 16
-            y = self._draw_evolution(img, draw, evo_rows, y, PAD)
+            y = self._draw_evolution(img, draw, evo_rows, y, PAD, colors)
         elif evo_lines:
-            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            draw.line([PAD, y, W - PAD, y], fill=colors["line"], width=2)
             y += 16
             block(evo_lines)
         for title, lines in intro_sections:
-            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            draw.line([PAD, y, W - PAD, y], fill=colors["line"], width=2)
             y += 16
-            y = self._section_title(draw, PAD, y, title)
+            y = self._section_title(draw, PAD, y, title, colors)
             block(lines, title_skip=False)
         if dex_rows:
-            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            draw.line([PAD, y, W - PAD, y], fill=colors["line"], width=2)
             y += 16
-            y = self._draw_dex(draw, dex_rows, y, PAD)
+            y = self._draw_dex(draw, dex_rows, y, PAD, colors)
         elif dex_lines:
-            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            draw.line([PAD, y, W - PAD, y], fill=colors["line"], width=2)
             y += 16
             block(dex_lines)
         for title, lines in extra_sections:
-            draw.line([PAD, y, W - PAD, y], fill=LINE, width=2)
+            draw.line([PAD, y, W - PAD, y], fill=colors["line"], width=2)
             y += 16
-            y = self._section_title(draw, PAD, y, title)
+            y = self._section_title(draw, PAD, y, title, colors)
             block(lines, title_skip=False)
 
         buf = io.BytesIO()
@@ -875,13 +936,15 @@ class CardRenderer:
         db,
         image_bytes: bytes | None = None,
         champion: dict | None = None,
+        theme: str | None = None,
     ) -> bytes | None:
         """组装种族值与进化链立绘并渲染卡片；失败返回 None（调用方回退文本）。"""
         # 渲染是同步 CPU/IO 活，转交线程池，避免阻塞 AstrBot 事件循环。
         import asyncio
 
+        selected_theme = theme if theme in CARD_THEMES else self.theme
         return await asyncio.to_thread(
-            self.render_pokemon_sync, row, db, image_bytes, champion
+            self.render_pokemon_sync, row, db, image_bytes, champion, selected_theme
         )
 
     def render_pokemon_sync(
@@ -890,6 +953,7 @@ class CardRenderer:
         db,
         image_bytes: bytes | None = None,
         champion: dict | None = None,
+        theme: str | None = None,
     ) -> bytes | None:
         """``render_pokemon`` 的同步实现，可在工作线程里直接调用。"""
         try:
@@ -924,6 +988,7 @@ class CardRenderer:
                 shiny,
                 db.ability_immunities(row),
                 champion,
+                theme,
             )
         except Exception as e:
             logger.warning(f"卡片渲染失败: {e}")

@@ -243,6 +243,17 @@
         "default": true,
         "hint": "宝可梦指令以图片卡片返回；关闭后返回纯文本，也会将对战卡片与图片合并转发改为文本。今日宝可梦及对战卡片渲染失败时自动回退文本。"
       },
+      "pokemon_card_theme": {
+        "description": "宝可梦图鉴图片主题",
+        "type": "string",
+        "default": "classic",
+        "options": [
+          "classic",
+          "atlas",
+          "night"
+        ],
+        "hint": "classic=当前浅色卡片；atlas=柔和青绿色背景、清晰分区；night=深色高对比主题。应用于宝可梦图鉴与详细资料图片，不影响抽卡收藏卡面。"
+      },
       "daily_card_style": {
         "description": "今日宝可梦卡面风格",
         "type": "string",
@@ -681,6 +692,19 @@
     "hint": "宝可梦指令以图片卡片返回；关闭后返回纯文本，也会将对战卡片与图片合并转发改为文本。今日宝可梦及对战卡片渲染失败时自动回退文本。",
     "invisible": true,
     "config_key": "enable_image_card"
+  },
+  "pokemon_card_theme": {
+    "description": "宝可梦图鉴图片主题",
+    "type": "string",
+    "default": "classic",
+    "options": [
+      "classic",
+      "atlas",
+      "night"
+    ],
+    "hint": "classic=当前浅色卡片；atlas=柔和青绿色背景、清晰分区；night=深色高对比主题。应用于宝可梦图鉴与详细资料图片，不影响抽卡收藏卡面。",
+    "invisible": true,
+    "config_key": "pokemon_card_theme"
   },
   "daily_card_style": {
     "description": "今日宝可梦卡面风格",
